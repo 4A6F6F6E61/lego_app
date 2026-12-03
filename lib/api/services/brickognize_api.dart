@@ -178,14 +178,14 @@ class BrickognizePredictionResult {
 
 class BrickognizeApi {
   final String baseUrl;
-  final http.Client? _client;
+
+  /// One shared client (previously a new, never-closed client was created for every request).
+  final http.Client _client;
 
   BrickognizeApi({
     this.baseUrl = brickognizeApiPath,
     http.Client? client,
-  }) : _client = client;
-
-  http.Client get _effectiveClient => _client ?? http.Client();
+  }) : _client = client ?? http.Client();
 
   MediaType _resolveMediaType(String filename) {
     final lower = filename.toLowerCase();
@@ -278,7 +278,7 @@ class BrickognizeApi {
       ),
     );
 
-    final streamedResponse = await _effectiveClient.send(request);
+    final streamedResponse = await _client.send(request);
     final response = await http.Response.fromStream(streamedResponse);
 
     if (response.statusCode >= 200 && response.statusCode < 300) {

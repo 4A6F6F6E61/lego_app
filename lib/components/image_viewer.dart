@@ -1,235 +1,185 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:lego_app/components/ui/ui.dart';
+import 'package:lego_app/platform/windowing.dart';
 import 'package:lego_app/util.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 
-/// Opens the fullscreen interactive image viewer dialog.
-Future<void> openImageViewer(
-  BuildContext context, {
-  required String imageUrl,
-  String? title,
-}) {
+/// Opens a zoomable image viewer: its own window on desktop, a full-screen overlay elsewhere.
+Future<void> openImageViewer(BuildContext context, {required String imageUrl, String? title}) {
+  if (canOpenDialogWindow(context)) {
+    return showAppDialog<void>(
+      context: context,
+      title: title ?? 'Image',
+      size: const Size(900, 720),
+      builder: (_) => ImageViewer(imageUrl: imageUrl, title: title),
+    );
+  }
+
   return showGeneralDialog<void>(
     context: context,
+    useRootNavigator: true,
     barrierDismissible: true,
-    barrierLabel: 'Image Viewer',
-    barrierColor: Colors.black.withValues(alpha: 0.92),
+    barrierLabel: 'Close image',
+    barrierColor: const Color(0xEB05070B),
     transitionDuration: const Duration(milliseconds: 200),
-    transitionBuilder: (context, anim1, anim2, child) {
-      return FadeTransition(opacity: anim1, child: child);
-    },
-    pageBuilder: (context, anim1, anim2) => ImageViewerDialog(
-      imageUrl: imageUrl,
-      title: title,
+    transitionBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+    pageBuilder: (dialogContext, _, _) => DialogHandle(
+      windowed: false,
+      close: (_) => Navigator.of(dialogContext).pop(),
+      child: ImageViewer(imageUrl: imageUrl, title: title),
     ),
   );
 }
 
-class ImageViewerDialog extends StatefulWidget {
+class ImageViewer extends StatefulWidget {
+  const ImageViewer({super.key, required this.imageUrl, this.title});
+
   final String imageUrl;
   final String? title;
 
-  const ImageViewerDialog({
-    super.key,
-    required this.imageUrl,
-    this.title,
-  });
-
   @override
-  State<ImageViewerDialog> createState() => _ImageViewerDialogState();
+  State<ImageViewer> createState() => _ImageViewerState();
 }
 
-class _ImageViewerDialogState extends State<ImageViewerDialog>
-    with SingleTickerProviderStateMixin {
-  late final TransformationController _transformationController;
-  late final FocusNode _focusNode;
-  TapDownDetails? _doubleTapDetails;
-  AnimationController? _animationController;
-  Animation<Matrix4>? _zoomAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _transformationController = TransformationController();
-    _focusNode = FocusNode();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-    )..addListener(() {
-        if (_zoomAnimation != null) {
-          _transformationController.value = _zoomAnimation!.value;
-        }
-      });
-  }
+class _ImageViewerState extends State<ImageViewer> with SingleTickerProviderStateMixin {
+  final _transform = TransformationController();
+  late final _animation = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
+    ..addListener(() => _transform.value = _zoom?.value ?? _transform.value);
+  Animation<Matrix4>? _zoom;
+  Offset _doubleTapPosition = Offset.zero;
 
   @override
   void dispose() {
-    _focusNode.dispose();
-    _animationController?.dispose();
-    _transformationController.dispose();
+    _animation.dispose();
+    _transform.dispose();
     super.dispose();
   }
 
-  void _handleDoubleTap() {
-    final currentScale = _transformationController.value.getMaxScaleOnAxis();
-    final targetMatrix = Matrix4.identity();
-
-    if (currentScale <= 1.05) {
-      final position = _doubleTapDetails?.localPosition ?? Offset.zero;
-      targetMatrix
-        ..translateByDouble(-position.dx * 1.5, -position.dy * 1.5, 0.0, 1.0)
-        ..scaleByDouble(2.5, 2.5, 1.0, 1.0);
-    } else {
-      targetMatrix.setIdentity();
-    }
-
-    _zoomAnimation = Matrix4Tween(
-      begin: _transformationController.value,
-      end: targetMatrix,
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController!,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-    _animationController!.forward(from: 0);
+  void _animateTo(Matrix4 target) {
+    _zoom = Matrix4Tween(begin: _transform.value, end: target)
+        .animate(CurvedAnimation(parent: _animation, curve: Curves.easeOutCubic));
+    _animation.forward(from: 0);
   }
 
-  void _resetZoom() {
-    _zoomAnimation = Matrix4Tween(
-      begin: _transformationController.value,
-      end: Matrix4.identity(),
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController!,
-        curve: Curves.easeOutCubic,
-      ),
+  void _toggleZoom() {
+    if (_transform.value.getMaxScaleOnAxis() > 1.05) {
+      _animateTo(Matrix4.identity());
+      return;
+    }
+    const scale = 2.5;
+    final p = _doubleTapPosition;
+    _animateTo(
+      Matrix4.identity()
+        ..translateByDouble(-p.dx * (scale - 1), -p.dy * (scale - 1), 0, 1)
+        ..scaleByDouble(scale, scale, 1, 1),
     );
-    _animationController!.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
-    return KeyboardListener(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: (event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape) {
-          Navigator.of(context).maybePop();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            // Interactive Zoomable Image Area
-            Positioned.fill(
-              child: GestureDetector(
-                onDoubleTapDown: (d) => _doubleTapDetails = d,
-                onDoubleTap: _handleDoubleTap,
-                child: Center(
+    final theme = context.theme;
+    const foreground = Color(0xFFFFFFFF);
+
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => closeDialog(context)},
+      child: Focus(
+        autofocus: true,
+        child: ColoredBox(
+          color: const Color(0xFF05070B),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
+                  onDoubleTap: _toggleZoom,
                   child: InteractiveViewer(
-                    transformationController: _transformationController,
-                    clipBehavior: Clip.none,
+                    transformationController: _transform,
                     minScale: 0.5,
-                    maxScale: 6.0,
-                    child: CachedNetworkImage(
-                      imageUrl: proxiedImageUrl(widget.imageUrl),
-                      fit: BoxFit.contain,
-                      placeholder: (context, url) => const Center(
-                        child: SizedBox.square(
-                          dimension: 36,
-                          child: M3EProgressIndicator.circular(),
-                        ),
-                      ),
-                      errorWidget: (context, url, error) => const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.broken_image_rounded,
-                              size: 64,
-                              color: Colors.white54,
-                            ),
-                            SizedBox(height: 12),
-                            Text(
-                              'Unable to load image',
-                              style: TextStyle(color: Colors.white70),
-                            ),
-                          ],
+                    maxScale: 6,
+                    child: Center(
+                      child: CachedNetworkImage(
+                        imageUrl: proxiedImageUrl(widget.imageUrl),
+                        fit: BoxFit.contain,
+                        placeholder: (_, _) => const FCircularProgress(size: FCircularProgressSizeVariant.lg),
+                        errorWidget: (_, _, _) => const EmptyState(
+                          icon: FLucideIcons.image,
+                          title: 'Unable to load image',
+                          color: foreground,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-
-            // Top Header Overlay
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.8),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xCC000000), Color(0x00000000)],
                     ),
-                    child: Row(
-                      children: [
-                        if (widget.title != null)
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+                      child: Row(
+                        children: [
                           Expanded(
                             child: Text(
-                              widget.title!,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              widget.title ?? '',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              style: theme.typography.body.md.copyWith(color: foreground, fontWeight: FontWeight.w600),
                             ),
-                          )
-                        else
-                          const Spacer(),
-                        IconButton(
-                          tooltip: 'Reset Zoom',
-                          icon: const Icon(
-                            Icons.restart_alt_rounded,
-                            color: Colors.white,
                           ),
-                          onPressed: _resetZoom,
-                        ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          tooltip: 'Close',
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white,
+                          _OverlayButton(
+                            icon: FLucideIcons.rotateCcw,
+                            label: 'Reset zoom',
+                            onPress: () => _animateTo(Matrix4.identity()),
                           ),
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                      ],
+                          _OverlayButton(icon: FLucideIcons.x, label: 'Close', onPress: () => closeDialog(context)),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverlayButton extends StatelessWidget {
+  const _OverlayButton({required this.icon, required this.label, required this.onPress});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return FTooltip(
+      tipBuilder: (_, _) => Text(label),
+      child: FTappable(
+        semanticsLabel: label,
+        onPress: onPress,
+        builder: (context, variants, _) => Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Color(variants.contains(FTappableVariant.hovered) ? 0x33FFFFFF : 0x00000000),
+          ),
+          child: Icon(icon, size: 20, color: const Color(0xFFFFFFFF)),
         ),
       ),
     );

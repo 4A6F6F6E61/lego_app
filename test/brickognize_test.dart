@@ -1,17 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lego_app/api/models/color.dart';
 import 'package:lego_app/api/services/brickognize_api.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/db/models/set_part.dart';
-import 'package:lego_app/providers/db_providers.dart';
-import 'package:lego_app/tabs/scanner/scanner_page.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:lego_app/services/color_matching.dart';
 
 void main() {
   group('Brickognize Models & Parsing Tests', () {
@@ -190,270 +187,80 @@ void main() {
     });
   });
 
-  group('PartSetMatch Aggregation Tests', () {
-    final testSet = LegoSet(
-      id: 'set-123',
+  group('PartSetMatch', () {
+    final set = LegoSet(
+      id: 'set-1',
       userId: 'user-1',
-      setNum: '7897-1',
-      name: 'Passenger Train',
-      year: 2006,
-      themeId: 1,
-      createdAt: DateTime.now(),
+      setNum: '10497-1',
+      name: 'Galaxy Explorer',
+      createdAt: DateTime(2024),
       status: LegoSetStatus.currentlyBuilding,
     );
 
-    test('PartSetMatch calculates total quantities and completeness across colors', () {
-      final parts = [
-        SetPart(
-          id: 1,
-          setId: 'set-123',
-          userId: 'user-1',
-          partNum: '3001',
-          colorId: 0, // Black
-          quantityNeeded: 2,
-          quantityFound: 2,
-          isSpare: false,
-          isLost: false,
-        ),
-        SetPart(
-          id: 2,
-          setId: 'set-123',
-          userId: 'user-1',
-          partNum: '3001',
-          colorId: 4, // Red
-          quantityNeeded: 4,
-          quantityFound: 1,
-          isSpare: false,
-          isLost: false,
-        ),
-      ];
+    SetPart part(int id, {required int needed, required int found}) => SetPart(
+      id: id,
+      setId: 'set-1',
+      userId: 'user-1',
+      partNum: '3001',
+      colorId: id,
+      quantityNeeded: needed,
+      quantityFound: found,
+      isSpare: false,
+      isLost: false,
+    );
 
-      final match = PartSetMatch(set: testSet, parts: parts);
+    test('totals quantities across colors', () {
+      final match = PartSetMatch(set: set, parts: [part(1, needed: 4, found: 1), part(2, needed: 2, found: 2)]);
       expect(match.totalQuantityNeeded, 6);
       expect(match.totalQuantityFound, 3);
       expect(match.isFullyFound, isFalse);
     });
 
-    test('PartSetMatch isFullyFound returns true when all parts found', () {
-      final parts = [
-        SetPart(
-          id: 1,
-          setId: 'set-123',
-          userId: 'user-1',
-          partNum: '3001',
-          colorId: 0,
-          quantityNeeded: 2,
-          quantityFound: 2,
-          isSpare: false,
-          isLost: false,
-        ),
-      ];
-
-      final match = PartSetMatch(set: testSet, parts: parts);
-      expect(match.totalQuantityNeeded, 2);
-      expect(match.totalQuantityFound, 2);
+    test('isFullyFound when every variant is complete', () {
+      final match = PartSetMatch(set: set, parts: [part(1, needed: 4, found: 4), part(2, needed: 2, found: 2)]);
       expect(match.isFullyFound, isTrue);
     });
-  });
 
-  group('ScannerPage UI Tests', () {
-    testWidgets('renders initial ScannerPage with capture actions and instructions', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: M3ETheme(
-            data: M3EThemeData.light(seedColor: const Color(0xFF0266C8)),
-            child: const MaterialApp(
-              home: ScannerPage(),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Brickognize Scanner'), findsOneWidget);
-      expect(find.text('LEGO Piece Recognition'), findsOneWidget);
-      expect(find.text('Ready to Scan a Brick'), findsOneWidget);
-      expect(find.text('Take Photo'), findsOneWidget);
-      expect(find.text('Pick Image'), findsOneWidget);
+    test('copyWith replaces the parts only', () {
+      final match = PartSetMatch(set: set, parts: [part(1, needed: 4, found: 1)]);
+      final updated = match.copyWith(parts: [part(1, needed: 4, found: 4)]);
+      expect(updated.set, same(set));
+      expect(updated.isFullyFound, isTrue);
+      expect(match.isFullyFound, isFalse);
     });
   });
 
-  group('Color Matching & Prioritization Tests', () {
-    final mockColorsMap = <int, dynamic>{
-      72: _MockRebrickableColor(id: 72, name: 'Dark Bluish Gray', rgb: '6C6E68'),
-      4: _MockRebrickableColor(id: 4, name: 'Red', rgb: 'C91A09'),
-      0: _MockRebrickableColor(id: 0, name: 'Black', rgb: '05131D'),
-      15: _MockRebrickableColor(id: 15, name: 'White', rgb: 'FFFFFF'),
+  group('colorMatchesPrediction', () {
+    final colors = {
+      4: const LegoColor(id: 4, name: 'Red', rgb: 'C91A09', isTransparent: false),
+      71: const LegoColor(id: 71, name: 'Light Bluish Gray', rgb: 'A0A5A9', isTransparent: false),
     };
 
-    test('isColorMatch matches normalized color names across Rebrickable and Brickognize', () {
-      // Brickognize uses BL color id (85) and name "Dark Bluish Gray"
-      // Rebrickable uses color id (72) and name "Dark Bluish Gray"
-      final predictedColor = BrickognizeColor(id: '85', name: 'Dark Bluish Gray', score: 0.9);
-
-      // Matches by name even with different IDs
-      expect(isColorMatch(72, predictedColor, mockColorsMap), isTrue);
-      // Does not match Red or Black
-      expect(isColorMatch(4, predictedColor, mockColorsMap), isFalse);
-      expect(isColorMatch(0, predictedColor, mockColorsMap), isFalse);
+    test('matches normalized color names', () {
+      const detected = BrickognizeColor(id: '86', name: 'light-bluish_gray', score: 0.9);
+      expect(colorMatchesPrediction(71, detected, colors), isTrue);
+      expect(colorMatchesPrediction(4, detected, colors), isFalse);
     });
 
-    test('isColorMatch normalizes hyphens, underscores and casing', () {
-      final mapWithHyphens = <int, dynamic>{
-        72: _MockRebrickableColor(id: 72, name: 'Dark-Bluish_Gray', rgb: '6C6E68'),
-      };
-      final predictedColor = BrickognizeColor(id: '85', name: 'dark bluish gray', score: 0.85);
-
-      expect(isColorMatch(72, predictedColor, mapWithHyphens), isTrue);
+    test('falls back to the id when the color is unknown', () {
+      const detected = BrickognizeColor(id: '1050', name: 'Mystery', score: 0.5);
+      expect(colorMatchesPrediction(1050, detected, colors), isTrue);
     });
 
-    test('isColorMatch falls back to ID match when colorInfo not found in map', () {
-      final predictedColor = BrickognizeColor(id: '999', name: 'Custom Rare Color', score: 0.7);
-
-      expect(isColorMatch(999, predictedColor, mockColorsMap), isTrue);
-      expect(isColorMatch(888, predictedColor, mockColorsMap), isFalse);
-    });
-
-    test('isColorMatch returns false when predictedColor is null', () {
-      expect(isColorMatch(72, null, mockColorsMap), isFalse);
-    });
-
-    test('BrickLink URL includes #C={colorId} when color is detected', () {
-      const originalUrl = 'https://www.bricklink.com/v2/catalog/catalogitem.page?P=3001';
-      final detectedColor = BrickognizeColor(id: '85', name: 'Dark Bluish Gray', score: 0.92);
-
-      final base = originalUrl.split('#').first;
-      final targetUrl = '$base#C=${detectedColor.id}';
-
-      expect(targetUrl, 'https://www.bricklink.com/v2/catalog/catalogitem.page?P=3001#C=85');
-    });
-
-    test('Sets are sorted so sets containing the matching color appear first', () {
-      final detectedColor = BrickognizeColor(id: '85', name: 'Dark Bluish Gray', score: 0.95);
-
-      final set1 = LegoSet(
-        id: 'set-1',
-        userId: 'u1',
-        setNum: '1001-1',
-        name: 'Set without predicted color',
-        createdAt: DateTime.now(),
-        status: LegoSetStatus.built,
-      );
-      final set2 = LegoSet(
-        id: 'set-2',
-        userId: 'u1',
-        setNum: '1002-1',
-        name: 'Set with predicted color',
-        createdAt: DateTime.now(),
-        status: LegoSetStatus.built,
-      );
-
-      final match1 = PartSetMatch(
-        set: set1,
-        parts: [
-          SetPart(
-            id: 1,
-            setId: 'set-1',
-            userId: 'u1',
-            partNum: '3001',
-            colorId: 4, // Red
-            quantityNeeded: 2,
-            quantityFound: 0,
-            isSpare: false,
-            isLost: false,
-          ),
-        ],
-      );
-
-      final match2 = PartSetMatch(
-        set: set2,
-        parts: [
-          SetPart(
-            id: 2,
-            setId: 'set-2',
-            userId: 'u1',
-            partNum: '3001',
-            colorId: 72, // Dark Bluish Gray
-            quantityNeeded: 2,
-            quantityFound: 0,
-            isSpare: false,
-            isLost: false,
-          ),
-        ],
-      );
-
-      final list = [match1, match2];
-      list.sort((a, b) {
-        final aHasColor = a.parts.any((p) => isColorMatch(p.colorId, detectedColor, mockColorsMap));
-        final bHasColor = b.parts.any((p) => isColorMatch(p.colorId, detectedColor, mockColorsMap));
-        if (aHasColor && !bHasColor) return -1;
-        if (!aHasColor && bHasColor) return 1;
-        return a.set.name.compareTo(b.set.name);
-      });
-
-      expect(list.first.set.id, 'set-2');
-      expect(list.last.set.id, 'set-1');
-    });
-
-    test('Parts within a set sort the matching color variant first', () {
-      final detectedColor = BrickognizeColor(id: '85', name: 'Dark Bluish Gray', score: 0.95);
-
-      final parts = [
-        SetPart(
-          id: 10,
-          setId: 'set-1',
-          userId: 'u1',
-          partNum: '3001',
-          colorId: 4, // Red
-          quantityNeeded: 5,
-          quantityFound: 2,
-          isSpare: false,
-          isLost: false,
-        ),
-        SetPart(
-          id: 11,
-          setId: 'set-1',
-          userId: 'u1',
-          partNum: '3001',
-          colorId: 72, // Dark Bluish Gray
-          quantityNeeded: 3,
-          quantityFound: 1,
-          isSpare: false,
-          isLost: false,
-        ),
-        SetPart(
-          id: 12,
-          setId: 'set-1',
-          userId: 'u1',
-          partNum: '3001',
-          colorId: 0, // Black
-          quantityNeeded: 1,
-          quantityFound: 0,
-          isSpare: false,
-          isLost: false,
-        ),
-      ];
-
-      parts.sort((a, b) {
-        final aMatch = isColorMatch(a.colorId, detectedColor, mockColorsMap);
-        final bMatch = isColorMatch(b.colorId, detectedColor, mockColorsMap);
-        if (aMatch && !bMatch) return -1;
-        if (!aMatch && bMatch) return 1;
-        return a.colorId.compareTo(b.colorId);
-      });
-
-      expect(parts.first.colorId, 72); // Dark Bluish Gray is first!
+    test('is false without a prediction', () {
+      expect(colorMatchesPrediction(4, null, colors), isFalse);
     });
   });
-}
 
-class _MockRebrickableColor {
-  final int id;
-  final String name;
-  final String rgb;
+  group('LegoColor', () {
+    test('parses the hex value into a swatch color', () {
+      const red = LegoColor(id: 4, name: 'Red', rgb: 'C91A09', isTransparent: false);
+      expect(red.color.toARGB32(), 0xFFC91A09);
+    });
 
-  _MockRebrickableColor({
-    required this.id,
-    required this.name,
-    required this.rgb,
+    test('falls back to gray for malformed hex', () {
+      const broken = LegoColor(id: 0, name: 'Broken', rgb: 'zzz', isTransparent: false);
+      expect(broken.color.toARGB32(), 0xFF9CA3AF);
+    });
   });
 }

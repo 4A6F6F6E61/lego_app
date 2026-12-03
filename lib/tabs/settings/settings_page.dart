@@ -1,14 +1,18 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:go_router/go_router.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:lego_app/api.dart';
-import 'package:lego_app/components/confirm_action_dialog.dart';
-import 'package:lego_app/db/db.dart';
+import 'package:lego_app/components/account_actions.dart';
+import 'package:lego_app/components/ui/ui.dart';
+import 'package:lego_app/platform/windowing.dart';
+import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/settings.dart';
 import 'package:lego_app/tabs/settings/login_modal.dart';
+import 'package:lego_app/theme/app_theme.dart';
 import 'package:lego_app/util.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:package_info_plus/package_info_plus.dart';
 
 class SettingsPage extends HookConsumerWidget {
@@ -16,543 +20,362 @@ class SettingsPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final packageInfo = useFuture(useMemoized(() => PackageInfo.fromPlatform()));
-    final userTokenAsync = ref.watch(userTokenProvider);
-    final rebrickableAPIKey = ref.watch(rebrickableApiKeyProvider);
-    final bricksetAPIKey = ref.watch(bricksetApiKeyProvider);
-    final sortOption = ref.watch(partSortProvider);
-    final theme = Theme.of(context);
+    final packageInfo = useFuture(useMemoized(PackageInfo.fromPlatform));
+    final user = ref.watch(currentUserProvider).value;
 
-    final rbApiKeyTC = useTextEditingController();
-    final bsApiKeyTC = useTextEditingController();
-
-    final rbObscure = useState(true);
-    final bsObscure = useState(true);
-    final syncLoading = useState(false);
-
-    useEffect(() {
-      rbApiKeyTC.text = rebrickableAPIKey.value ?? '';
-      bsApiKeyTC.text = bricksetAPIKey.value ?? '';
-      return null;
-    }, [rebrickableAPIKey.value, bricksetAPIKey.value]);
-
-    Future<void> signOut() async {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (_) => const ConfirmActionDialog(
-          title: 'Sign Out',
-          content: 'Are you sure you want to sign out of your account?',
-          confirmLabel: 'Sign Out',
-          isDestructive: true,
-        ),
-      );
-
-      if (confirm == true) {
-        await supabase.auth.signOut();
-        if (context.mounted) context.go('/auth');
-      }
-    }
-
-    Future<void> startRebrickableSync(String token) async {
-      final apiKey = await ref.read(rebrickableApiKeyProvider.future);
-      if (apiKey == null || apiKey.isEmpty) {
-        if (context.mounted) {
-          showSnack(context, 'Please enter your Rebrickable API Key first.');
-        }
-        return;
-      }
-      syncLoading.value = true;
-      if (context.mounted) {
-        showSnack(
-          context,
-          'Synchronization started... this may take a moment to fetch sets and parts.',
-        );
-      }
-      try {
-        await syncRebrickable(apiKey: apiKey, userToken: token);
-        if (context.mounted) {
-          showDialog(
-            context: context,
-            builder: (ctx) => M3EDialog(
-              title: 'Synchronization Complete',
-              content: const Text('Your LEGO collection has been synchronized successfully.'),
-              actions: [
-                M3EButton.filled(
-                  onPressed: () => ctx.pop(),
-                  child: const Text('Great!'),
-                ),
-              ],
-            ),
-          );
-        }
-      } catch (e) {
-        if (context.mounted) {
-          showSnack(context, 'Synchronization failed: $e');
-        }
-      } finally {
-        syncLoading.value = false;
-      }
-    }
-
-    final currentUser = supabase.auth.currentUser;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const PageHeader(title: 'Settings', subtitle: 'Integrations, appearance and account'),
+        Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
             children: [
-              // User Session Card
-              if (currentUser != null) ...[
-                M3ECard(
-                  variant: M3ECardVariant.filled,
-                  color: theme.colorScheme.surfaceContainer,
-                  border: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: theme.colorScheme.primaryContainer,
-                          radius: 24,
-                          child: Text(
-                            (currentUser.email?.isNotEmpty == true)
-                                ? currentUser.email![0].toUpperCase()
-                                : 'U',
-                            style: TextStyle(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                currentUser.email ?? 'Signed In',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                'Account Connected',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: const Color(0xFF10B981),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        M3EButton.outlined(
-                          onPressed: signOut,
-                          child: const Text('Sign Out'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-              ],
-
-              // Rebrickable Integration Card
-              M3ECard(
-                variant: M3ECardVariant.filled,
-                color: theme.colorScheme.surfaceContainer,
-                border: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                child: Padding(
-                  padding: const EdgeInsets.all(14.0),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0266C8).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.sync_rounded, color: Color(0xFF0266C8), size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Rebrickable Integration',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'Synchronize your sets, parts, and wanted lists',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.outline,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          userTokenAsync.when(
-                            data: (token) => Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: token != null
-                                    ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                                    : theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                token != null ? 'Connected' : 'Not Linked',
-                                style: TextStyle(
-                                  color: token != null
-                                      ? const Color(0xFF10B981)
-                                      : theme.colorScheme.outline,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            loading: () => const SizedBox.shrink(),
-                            error: (err, stack) => const SizedBox.shrink(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      TextFormField(
-                        controller: rbApiKeyTC,
-                        decoration: InputDecoration(
-                          labelText: 'Rebrickable API Key',
-                          prefixIcon: const Icon(Icons.key_rounded),
-                          filled: true,
-                          suffixIcon: Row(
-                            mainAxisSize: MainAxisSize.min,
+                      if (user != null) ...[
+                        Surface(
+                          child: Row(
                             children: [
-                              IconButton(
-                                icon: Icon(
-                                  rbObscure.value ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                  size: 18,
-                                ),
-                                onPressed: () => rbObscure.value = !rbObscure.value,
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.check_rounded, color: Color(0xFF10B981), size: 20),
-                                onPressed: () async {
-                                  await ref.read(rebrickableApiKeyProvider.notifier).set(rbApiKeyTC.text.trim());
-                                  if (context.mounted) showSnack(context, 'Rebrickable API Key saved');
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                        onFieldSubmitted: (val) async {
-                          await ref.read(rebrickableApiKeyProvider.notifier).set(val.trim());
-                          if (context.mounted) showSnack(context, 'Rebrickable API Key saved');
-                        },
-                        obscureText: rbObscure.value,
-                      ),
-                      const SizedBox(height: 16),
-                      userTokenAsync.when(
-                        data: (token) => token == null
-                            ? M3EButton.tonal(
-                                onPressed: () async {
-                                  final apiKey = (await ref.read(rebrickableApiKeyProvider.future)) ?? '';
-                                  if (apiKey.isEmpty) {
-                                    if (context.mounted) {
-                                      showSnack(context, 'Please enter your Rebrickable API Key first.');
-                                    }
-                                    return;
-                                  }
-                                  if (!context.mounted) return;
-                                  final newToken = await showDialog<String>(
-                                    context: context,
-                                    builder: (_) => LoginModal(
-                                      login: (String u, String p) async {
-                                        return await userApi.tokenCreate(
-                                          apiKey: apiKey,
-                                          username: u,
-                                          password: p,
-                                        );
-                                      },
-                                    ),
-                                  );
-                                  if (newToken != null) {
-                                    await ref.read(userTokenProvider.notifier).set(newToken);
-                                  }
-                                },
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
+                              FAvatar.raw(size: 44, child: Text((user.email ?? 'U').characters.first.toUpperCase())),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(Icons.login_rounded, size: 16),
-                                    SizedBox(width: 8),
-                                    Text('Authenticate with Rebrickable'),
+                                    Text(
+                                      user.email ?? 'Signed in',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.theme.typography.body.md.copyWith(fontWeight: FontWeight.w600),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    const Pill(label: 'Signed in', color: AppPalette.success),
                                   ],
                                 ),
-                              )
-                            : Row(
-                                children: [
-                                  M3EButton.filled(
-                                    onPressed: syncLoading.value ? () {} : () => startRebrickableSync(token),
-                                    child: syncLoading.value
-                                        ? const SizedBox.square(
-                                            dimension: 16,
-                                            child: M3EProgressIndicator.circular(),
-                                          )
-                                        : const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.sync_rounded, size: 16),
-                                              SizedBox(width: 8),
-                                              Text('Sync Now'),
-                                            ],
-                                          ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  M3EButton.text(
-                                    onPressed: () async {
-                                      await ref.read(userTokenProvider.notifier).clear();
-                                      if (context.mounted) showSnack(context, 'Token cleared');
-                                    },
-                                    child: const Text('Disconnect Account'),
-                                  ),
-                                ],
                               ),
-                        loading: () => const M3EProgressIndicator.circular(),
-                        error: (err, stack) => Text('Error: $err'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Brickset Integration Card
-              M3ECard(
-                variant: M3ECardVariant.filled,
-                color: theme.colorScheme.surfaceContainer,
-                border: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                child: Padding(
-                  padding: const EdgeInsets.all(14.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.menu_book_rounded, color: Color(0xFFF59E0B), size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Brickset Integration',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'Required to view PDF building instructions directly in-app',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.outline,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      TextFormField(
-                        controller: bsApiKeyTC,
-                        decoration: InputDecoration(
-                          labelText: 'Brickset API Key',
-                          prefixIcon: const Icon(Icons.vpn_key_outlined),
-                          filled: true,
-                          suffixIcon: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: Icon(
-                                  bsObscure.value ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                  size: 18,
-                                ),
-                                onPressed: () => bsObscure.value = !bsObscure.value,
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.check_rounded, color: Color(0xFF10B981), size: 20),
-                                onPressed: () async {
-                                  await ref.read(bricksetApiKeyProvider.notifier).set(bsApiKeyTC.text.trim());
-                                  if (context.mounted) showSnack(context, 'Brickset API Key saved');
-                                },
+                              FButton(
+                                variant: FButtonVariant.outline,
+                                mainAxisSize: MainAxisSize.min,
+                                prefix: const Icon(FLucideIcons.logOut),
+                                onPress: () => confirmAndSignOut(context),
+                                child: const Text('Sign out'),
                               ),
                             ],
                           ),
                         ),
-                        onFieldSubmitted: (val) async {
-                          await ref.read(bricksetApiKeyProvider.notifier).set(val.trim());
-                          if (context.mounted) showSnack(context, 'Brickset API Key saved');
-                        },
-                        obscureText: bsObscure.value,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Display Preferences Card
-              M3ECard(
-                variant: M3ECardVariant.filled,
-                color: theme.colorScheme.surfaceContainer,
-                border: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                child: Padding(
-                  padding: const EdgeInsets.all(14.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.tune_rounded, size: 20, color: theme.colorScheme.primary),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Display Preferences',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Default Parts Sorting',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Choose how parts are grouped and ordered in set details',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      M3ESegmentedButton<PartSortOption>(
-                        segments: const [
-                          M3ESegment(
-                            value: PartSortOption.color,
-                            label: 'Color',
-                            icon: Icon(Icons.palette_outlined, size: 16),
-                          ),
-                          M3ESegment(
-                            value: PartSortOption.type,
-                            label: 'Type',
-                            icon: Icon(Icons.category_outlined, size: 16),
-                          ),
-                        ],
-                        selected: {sortOption},
-                        onSelectionChanged: (val) {
-                          if (val.isNotEmpty) {
-                            ref.read(partSortProvider.notifier).set(val.first);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // About & App Information Card
-              M3ECard(
-                variant: M3ECardVariant.filled,
-                color: theme.colorScheme.surfaceContainer,
-                border: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                child: Padding(
-                  padding: const EdgeInsets.all(14.0),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'LEGO',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 11,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'LEGO Set & Parts Rebuilder Tracker',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Powered by Material 3 Expressive. LEGO® is a trademark of the LEGO Group of companies which does not sponsor, authorize or endorse this application.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                          fontSize: 11,
-                        ),
-                      ),
-                      if (packageInfo.hasData) ...[
-                        const Divider(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Version',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.outline,
-                              ),
-                            ),
-                            Text(
-                              'v${packageInfo.data!.version}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 16),
                       ],
+                      const _RebrickableSection(),
+                      const SizedBox(height: 16),
+                      const _BricksetSection(),
+                      const SizedBox(height: 16),
+                      const _AppearanceSection(),
+                      const SizedBox(height: 16),
+                      _AboutSection(version: packageInfo.data?.version),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 32),
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.icon, required this.color, required this.title, this.subtitle, this.trailing, required this.child});
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    return Surface(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconBadge(icon: icon, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600)),
+                    if (subtitle != null)
+                      Text(subtitle!, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 16),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// A secret text field that saves on submit or via its button and stays in sync with the stored value.
+class _ApiKeyField extends HookWidget {
+  const _ApiKeyField({required this.label, required this.value, required this.onSave});
+
+  final String label;
+  final String? value;
+  final Future<void> Function(String value) onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = useTextEditingController();
+    useEffect(() {
+      controller.text = value ?? '';
+      return null;
+    }, [value]);
+    useListenable(controller);
+    final dirty = controller.text.trim() != (value ?? '');
+
+    Future<void> save() async {
+      await onSave(controller.text.trim());
+      if (context.mounted) showAppToast(context, '$label saved');
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: FTextField.password(
+            label: Text(label),
+            control: FTextFieldControl.managed(controller: controller),
+            textInputAction: TextInputAction.done,
+            autofillHints: const [],
+            onSubmit: (_) => save(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FButton(
+          variant: dirty ? FButtonVariant.primary : FButtonVariant.outline,
+          mainAxisSize: MainAxisSize.min,
+          onPress: dirty ? save : null,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RebrickableSection extends HookConsumerWidget {
+  const _RebrickableSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final apiKey = ref.watch(rebrickableApiKeyProvider).value;
+    final token = ref.watch(userTokenProvider).value;
+    final syncing = useState(false);
+    final linked = token != null && token.isNotEmpty;
+
+    Future<void> link() async {
+      if (apiKey == null || apiKey.isEmpty) {
+        showAppToast(context, 'Enter your Rebrickable API key first', error: true);
+        return;
+      }
+      final newToken = await showRebrickableLogin(
+        context,
+        login: (username, password) => userApi.tokenCreate(apiKey: apiKey, username: username, password: password),
+      );
+      if (newToken != null) {
+        await ref.read(userTokenProvider.notifier).set(newToken);
+        if (context.mounted) showAppToast(context, 'Rebrickable account linked');
+      }
+    }
+
+    Future<void> sync() async {
+      if (apiKey == null || apiKey.isEmpty || !linked) return;
+      syncing.value = true;
+      try {
+        await ref.read(repositoryProvider).syncRebrickable(apiKey: apiKey, userToken: token);
+        // Inventories of existing sets may have changed, not just the list of sets.
+        ref.invalidate(setsProgressProvider);
+        if (context.mounted) showAppToast(context, 'Collection synchronized');
+      } catch (e) {
+        if (context.mounted) showAppToast(context, 'Synchronization failed', description: '$e', error: true);
+      } finally {
+        if (context.mounted) syncing.value = false;
+      }
+    }
+
+    return _Section(
+      icon: FLucideIcons.refreshCw,
+      color: context.theme.colors.primary,
+      title: 'Rebrickable',
+      subtitle: 'Imports your sets and inventories, exports missing parts',
+      trailing: Pill(
+        label: linked ? 'Linked' : 'Not linked',
+        color: linked ? AppPalette.success : context.theme.colors.mutedForeground,
+        icon: linked ? FLucideIcons.link : FLucideIcons.unlink,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ApiKeyField(
+            label: 'Rebrickable API key',
+            value: apiKey,
+            onSave: (value) => ref.read(rebrickableApiKeyProvider.notifier).set(value),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!linked)
+                FButton(
+                  mainAxisSize: MainAxisSize.min,
+                  prefix: const Icon(FLucideIcons.logIn),
+                  onPress: link,
+                  child: const Text('Link Rebrickable account'),
+                )
+              else ...[
+                FButton(
+                  mainAxisSize: MainAxisSize.min,
+                  prefix: syncing.value
+                      ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+                      : const Icon(FLucideIcons.refreshCw),
+                  onPress: syncing.value ? null : sync,
+                  child: Text(syncing.value ? 'Syncing…' : 'Sync now'),
+                ),
+                FButton(
+                  variant: FButtonVariant.ghost,
+                  mainAxisSize: MainAxisSize.min,
+                  onPress: syncing.value
+                      ? null
+                      : () async {
+                          await ref.read(userTokenProvider.notifier).clear();
+                          if (context.mounted) showAppToast(context, 'Rebrickable account unlinked');
+                        },
+                  child: const Text('Unlink account'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BricksetSection extends ConsumerWidget {
+  const _BricksetSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _Section(
+      icon: FLucideIcons.bookOpen,
+      color: AppPalette.warning,
+      title: 'Brickset',
+      subtitle: 'Needed to download PDF building instructions',
+      child: _ApiKeyField(
+        label: 'Brickset API key',
+        value: ref.watch(bricksetApiKeyProvider).value,
+        onSave: (value) => ref.read(bricksetApiKeyProvider.notifier).set(value),
+      ),
+    );
+  }
+}
+
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = context.theme;
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(text, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
+    );
+
+    return _Section(
+      icon: FLucideIcons.palette,
+      color: AppPalette.spare,
+      title: 'Appearance',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          label('Theme'),
+          SegmentedControl<ThemeMode>(
+            value: ref.watch(themeModeProvider),
+            onChange: (mode) => ref.read(themeModeProvider.notifier).set(mode),
+            segments: const [
+              Segment(value: ThemeMode.system, label: 'System', icon: FLucideIcons.monitor),
+              Segment(value: ThemeMode.light, label: 'Light', icon: FLucideIcons.sun),
+              Segment(value: ThemeMode.dark, label: 'Dark', icon: FLucideIcons.moon),
+            ],
+          ),
+          const SizedBox(height: 16),
+          label('Default part sorting in sets'),
+          SegmentedControl<PartSortOption>(
+            value: ref.watch(partSortProvider),
+            onChange: (option) => ref.read(partSortProvider.notifier).set(option),
+            segments: const [
+              Segment(value: PartSortOption.color, label: 'Color', icon: FLucideIcons.palette),
+              Segment(value: PartSortOption.type, label: 'Type', icon: FLucideIcons.shapes),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutSection extends StatelessWidget {
+  const _AboutSection({required this.version});
+
+  final String? version;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    Widget row(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Text(label, style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground)),
+          const Spacer(),
+          Text(value, style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+
+    return _Section(
+      icon: FLucideIcons.info,
+      color: theme.colors.mutedForeground,
+      title: 'About',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (version != null) row('Version', 'v$version'),
+          row('Native dialog windows', desktopWindowingEnabled ? 'On' : 'Off'),
+          const SizedBox(height: 8),
+          Text(
+            'LEGO® is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this app. '
+            'Part recognition by Brickognize, catalog data by Rebrickable and Brickset.',
+            style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground),
+          ),
+        ],
       ),
     );
   }

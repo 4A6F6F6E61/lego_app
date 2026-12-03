@@ -1,4 +1,21 @@
-enum LegoSetStatus { backlog, currentlyBuilding, built }
+import 'package:lego_app/db/models/set_part.dart';
+
+enum LegoSetStatus {
+  backlog,
+  currentlyBuilding,
+  built;
+
+  /// Statuses are persisted by index; unknown values fall back to [backlog].
+  static LegoSetStatus fromIndex(int? index) =>
+      index != null && index >= 0 && index < values.length ? values[index] : backlog;
+
+  /// Ordering used when listing sets: active builds first.
+  int get sortRank => switch (this) {
+    currentlyBuilding => 0,
+    backlog => 1,
+    built => 2,
+  };
+}
 
 class LegoSet {
   final String id;
@@ -33,7 +50,7 @@ class LegoSet {
       themeId: json['theme_id'] as int?,
       imgUrl: json['img_url'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
-      status: LegoSetStatus.values[json['status'] as int],
+      status: LegoSetStatus.fromIndex(json['status'] as int?),
     );
   }
 
@@ -49,4 +66,20 @@ class LegoSet {
       'status': status.index,
     };
   }
+}
+
+/// A set from the user's collection together with the inventory rows that matched a part query.
+class PartSetMatch {
+  final LegoSet set;
+  final List<SetPart> parts;
+
+  const PartSetMatch({required this.set, required this.parts});
+
+  PartSetMatch copyWith({List<SetPart>? parts}) => PartSetMatch(set: set, parts: parts ?? this.parts);
+
+  int get totalQuantityNeeded => parts.fold(0, (sum, p) => sum + p.quantityNeeded);
+  int get totalQuantityFound => parts.fold(0, (sum, p) => sum + p.quantityFound);
+
+  /// True when every matching part of this set has been found (the piece in hand isn't needed here).
+  bool get isFullyFound => parts.isNotEmpty && parts.every((p) => p.isFinished);
 }

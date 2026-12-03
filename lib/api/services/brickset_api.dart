@@ -42,12 +42,4 @@ class BricksetApi {
         .where((inst) => inst.url.isNotEmpty)
         .toList();
   }
-
-  Future<String> getInstructions2(String apiKey, String setNumber) async {
-    final instructions = await getInstructions(apiKey, setNumber);
-    if (instructions.isEmpty) {
-      throw Exception('No instructions found for set $setNumber');
-    }
-    return instructions.first.url;
-  }
 }

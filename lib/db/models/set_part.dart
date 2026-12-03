@@ -8,11 +8,16 @@ class SetPart {
   final String? imgUrl;
   final int quantityNeeded;
   final int quantityFound;
-  // TODO: Is spare is not working right now.
   final bool isSpare;
   final bool isLost;
 
   bool get isFinished => quantityNeeded <= quantityFound;
+
+  /// How many pieces are still missing (never negative).
+  int get remaining => (quantityNeeded - quantityFound).clamp(0, quantityNeeded);
+
+  /// Display name, falling back to the part number.
+  String get displayName => (name?.trim().isNotEmpty ?? false) ? name!.trim() : 'Part $partNum';
 
   SetPart({
     required this.id,

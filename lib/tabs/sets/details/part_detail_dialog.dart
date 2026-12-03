@@ -1,318 +1,173 @@
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:forui/forui.dart';
 import 'package:lego_app/components/image_viewer.dart';
+import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
-import 'package:lego_app/util.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:lego_app/theme/app_theme.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class PartDetailDialog extends HookConsumerWidget {
-  const PartDetailDialog({super.key, required this.part});
-  final SetPart part;
+Future<void> showPartDetails(BuildContext context, SetPart part) {
+  FocusScope.of(context).unfocus();
+  return showAppDialog<void>(
+    context: context,
+    title: part.displayName,
+    size: const Size(440, 640),
+    builder: (_) => PartDetailDialog(setId: part.setId, partId: part.id, initial: part),
+  );
+}
+
+/// Details of one part. Watches the live part (it used to show a stale snapshot taken when the dialog opened).
+class PartDetailDialog extends ConsumerWidget {
+  const PartDetailDialog({super.key, required this.setId, required this.partId, required this.initial});
+
+  final String setId;
+  final int partId;
+  final SetPart initial;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colorsAsync = ref.watch(colorsProvider);
-    final theme = Theme.of(context);
-    final isSpareState = useState(part.isSpare);
-    final isLostState = useState(part.isLost);
+    final theme = context.theme;
+    final colors = theme.colors;
+    final part =
+        ref.watch(setPartsNotifierProvider(setId).select((parts) => parts.value?.where((p) => p.id == partId).firstOrNull)) ??
+        initial;
+    final notifier = ref.read(setPartsNotifierProvider(setId).notifier);
+    final legoColor = ref.watch(colorsProvider.select((c) => c.value?[part.colorId]));
+    final fraction = part.quantityNeeded == 0 ? 0.0 : part.quantityFound / part.quantityNeeded;
 
-    Color? legoColor;
-    String? colorName;
-    if (colorsAsync.hasValue) {
-      final colorInfo = colorsAsync.value![part.colorId];
-      if (colorInfo != null) {
-        colorName = colorInfo.name;
-        legoColor = Color(int.parse('FF${colorInfo.rgb}', radix: 16));
-      }
-    }
+    Widget row(String label, Widget value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Text(label, style: theme.typography.body.sm.copyWith(color: colors.mutedForeground)),
+          const Spacer(),
+          value,
+        ],
+      ),
+    );
 
-    final double partProgress = part.quantityNeeded > 0
-        ? (part.quantityFound / part.quantityNeeded).clamp(0.0, 1.0)
-        : 0.0;
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: M3ECard(
-          variant: M3ECardVariant.elevated,
-          borderRadius: BorderRadius.circular(24),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return AppDialog(
+      title: part.displayName,
+      subtitle: 'Part ${part.partNum}',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: FTappable(
+              semanticsLabel: 'Enlarge image',
+              onPress: part.imgUrl == null
+                  ? null
+                  : () => openImageViewer(context, imageUrl: part.imgUrl!, title: part.displayName),
+              builder: (context, variants, _) => Stack(
+                children: [
+                  ItemImage(url: part.imgUrl, size: 150, padding: 12, radius: 16),
+                  if (part.imgUrl != null)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: Icon(FLucideIcons.zoomIn, size: 16, color: const Color(0xFF0B1220).withValues(alpha: 0.5)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          row(
+            'Color',
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (legoColor != null) ...[ColorDot(color: legoColor.color, size: 14), const SizedBox(width: 8)],
+                Text(
+                  legoColor?.name ?? 'Color #${part.colorId}',
+                  style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+          const FDivider(),
+          row(
+            'Found',
+            QuantityStepper(
+              value: part.quantityFound,
+              max: part.quantityNeeded,
+              onChanged: (value) => notifier.updateQuantity(part.id, value),
+            ),
+          ),
+          ProgressBar(value: fraction, color: AppPalette.progress(fraction)),
+          const SizedBox(height: 6),
+          Text(
+            '${part.quantityFound} of ${part.quantityNeeded} found',
+            textAlign: TextAlign.end,
+            style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+          ),
+          const SizedBox(height: 8),
+          const FDivider(),
+          const SizedBox(height: 6),
+          FSwitch(
+            label: const Text('Unable to find'),
+            description: const Text('Marks the part as lost so it can be exported for ordering.'),
+            value: part.isLost,
+            onChange: (value) => notifier.toggleLost(part.id, value),
+          ),
+          const SizedBox(height: 14),
+          FSwitch(
+            label: const Text('Spare part'),
+            description: const Text('Spares are extras and don\'t count towards completion.'),
+            value: part.isSpare,
+            onChange: (value) => notifier.toggleSpare(part.id, value),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              // Header with Title & Close
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Part Details',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  M3EIconButton(
-                    variant: M3EIconButtonVariant.tonal,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    onPressed: () => context.pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Part Image Tile
-              Center(
-                child: part.imgUrl != null
-                    ? MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: () => openImageViewer(
-                            context,
-                            imageUrl: part.imgUrl!,
-                            title: part.name ?? 'Part ${part.partNum}',
-                          ),
-                          child: Tooltip(
-                            message: 'Tap to enlarge',
-                            child: Container(
-                              width: 110,
-                              height: 110,
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.15),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Stack(
-                                children: [
-                                  Positioned.fill(
-                                    child: CachedNetworkImage(
-                                      imageUrl: proxiedImageUrl(part.imgUrl!),
-                                      fit: BoxFit.contain,
-                                      placeholder: (context, url) => const Center(
-                                        child: SizedBox.square(
-                                          dimension: 24,
-                                          child: M3EProgressIndicator.circular(),
-                                        ),
-                                      ),
-                                      errorWidget: (context, url, error) => const Icon(
-                                        Icons.extension_outlined,
-                                        size: 40,
-                                        color: Colors.grey,
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: 0,
-                                    bottom: 0,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.45),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Icon(
-                                        Icons.zoom_in_rounded,
-                                        size: 14,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : Container(
-                        width: 110,
-                        height: 110,
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.15),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.extension_outlined,
-                          size: 40,
-                          color: Colors.grey,
-                        ),
-                      ),
-              ),
-              const SizedBox(height: 14),
-
-              // Part Name
-              Text(
-                part.name ?? 'Unknown Part',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              FButton(
+                variant: FButtonVariant.ghost,
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FLucideIcons.externalLink),
+                onPress: () => launchUrl(
+                  Uri.parse('https://rebrickable.com/parts/${Uri.encodeComponent(part.partNum)}/'),
+                  mode: LaunchMode.externalApplication,
                 ),
-                textAlign: TextAlign.center,
+                child: const Text('Rebrickable'),
               ),
-              const SizedBox(height: 3),
-              Text(
-                'Part ID: ${part.id}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 14),
-
-              // Color Chip & Spare Status
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Color',
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (legoColor != null)
-                              Container(
-                                width: 15,
-                                height: 15,
-                                decoration: BoxDecoration(
-                                  color: legoColor,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: Colors.white, width: 1.5),
-                                ),
-                              ),
-                            const SizedBox(width: 6),
-                            Text(
-                              colorName ?? '${part.colorId}',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Progress',
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          '${part.quantityFound} of ${part.quantityNeeded} found',
-                          style: TextStyle(
-                            color: getProgressColor(partProgress),
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: M3EProgressIndicator.linearWavy(
-                        value: partProgress,
-                        color: getProgressColor(partProgress),
-                        trackColor: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
-                        strokeWidth: 3.5,
-                        trackStrokeWidth: 3.5,
-                      ),
-                    ),
-                    const Divider(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Spare Part',
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        M3ESwitch(
-                          value: isSpareState.value,
-                          onChanged: (val) {
-                            isSpareState.value = val;
-                            ref
-                                .read(setPartsNotifierProvider(part.setId).notifier)
-                                .toggleSpare(part.id, val);
-                          },
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Unable to find',
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        M3ESwitch(
-                          value: isLostState.value,
-                          onChanged: (val) {
-                            isLostState.value = val;
-                            ref
-                                .read(setPartsNotifierProvider(part.setId).notifier)
-                                .toggleLost(part.id, val);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              // Action Buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  M3EButton.outlined(
-                    onPressed: () {
-                      ref
-                          .read(setPartsNotifierProvider(part.setId).notifier)
-                          .updateQuantity(part.id, part.quantityNeeded);
-                      context.pop();
-                    },
-                    child: const Text('Found All'),
+              FButton(
+                variant: FButtonVariant.ghost,
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FLucideIcons.externalLink),
+                onPress: () => launchUrl(
+                  Uri.parse(
+                    'https://www.bricklink.com/v2/catalog/catalogitem.page?P=${Uri.encodeQueryComponent(part.partNum)}',
                   ),
-                  const SizedBox(width: 8),
-                  M3EButton.filled(
-                    onPressed: () => context.pop(),
-                    child: const Text('Done'),
-                  ),
-                ],
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const Text('BrickLink'),
               ),
             ],
           ),
-        ),
+        ],
       ),
+      actions: [
+        FButton(
+          variant: FButtonVariant.outline,
+          mainAxisSize: MainAxisSize.min,
+          onPress: part.isFinished
+              ? null
+              : () {
+                  notifier.updateQuantity(part.id, part.quantityNeeded);
+                  closeDialog(context);
+                },
+          prefix: const Icon(FLucideIcons.checkCheck),
+          child: const Text('Found all'),
+        ),
+        FButton(mainAxisSize: MainAxisSize.min, onPress: () => closeDialog(context), child: const Text('Done')),
+      ],
     );
   }
 }

@@ -37,7 +37,7 @@ class UsersApi {
     String? ordering,
     String? search,
   }) async {
-    dev.log("Fetching set collection for user $userToken, page $page");
+    dev.log("Fetching set collection, page $page");
     final response = await apiGet(
       rebrickableApiPath,
       '/users/$userToken/sets/',
@@ -64,7 +64,7 @@ class UsersApi {
     required String name,
     bool isBuildable = true,
   }) async {
-    dev.log("Creating part list '$name' for user $userToken");
+    dev.log("Creating part list '$name'");
     final response = await apiPost(
       rebrickableApiPath,
       '/users/$userToken/partlists/',
@@ -85,7 +85,7 @@ class UsersApi {
     required int listId,
     required List<Map<String, dynamic>> parts,
   }) async {
-    dev.log("Adding ${parts.length} parts to list $listId for user $userToken");
+    dev.log("Adding ${parts.length} parts to list $listId");
     return apiPost(
       rebrickableApiPath,
       '/users/$userToken/partlists/$listId/parts/',
@@ -99,7 +99,7 @@ class UsersApi {
     required String apiKey,
     required String userToken,
   }) async {
-    dev.log("Fetching profile for user $userToken");
+    dev.log("Fetching Rebrickable user profile");
     final response = await apiGet(
       rebrickableApiPath,
       '/users/$userToken/profile/',
@@ -115,7 +115,7 @@ class UsersApi {
     int? page,
     int? pageSize,
   }) async {
-    dev.log("Fetching lost parts for user $userToken");
+    dev.log("Fetching Rebrickable lost parts");
     final response = await apiGet(
       rebrickableApiPath,
       '/users/$userToken/lost_parts/',
@@ -134,7 +134,7 @@ class UsersApi {
     required String userToken,
     required List<Map<String, dynamic>> parts,
   }) async {
-    dev.log("Adding ${parts.length} lost parts for user $userToken");
+    dev.log("Adding ${parts.length} Rebrickable lost parts");
     return apiPost(
       rebrickableApiPath,
       '/users/$userToken/lost_parts/',
@@ -149,7 +149,7 @@ class UsersApi {
     required String userToken,
     required int id,
   }) async {
-    dev.log("Deleting lost part $id for user $userToken");
+    dev.log("Deleting Rebrickable lost part $id");
     return apiDelete(
       rebrickableApiPath,
       '/users/$userToken/lost_parts/$id/',

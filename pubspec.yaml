@@ -4,32 +4,29 @@ publish_to: "none"
 version: 0.1.9
 
 environment:
-  sdk: ^3.10.3
+  sdk: ^3.13.0-0
 
 dependencies:
-  cached_network_image: ^4.0.0
-  cached_network_image_web: ^2.0.0
+  cached_network_image: ^4.0.7
+  cached_network_image_web: ^2.0.5
   flutter:
     sdk: flutter
-  flutter_hooks: ^0.21.3
-  flutter_riverpod: ^3.4.2
-  go_router: ^18.0.0
-  hooks_riverpod: ^3.4.2
+  flutter_hooks: ^0.21.4
+  flutter_riverpod: ^3.5.0
+  forui: ^0.28.0
+  go_router: ^18.1.4
+  hooks_riverpod: ^3.5.0
   http: ^1.6.0
   http_parser: ^4.1.2
-  image_picker: ^1.2.3
-  material_3_expressive: ^1.1.1
-  material_new_shapes: ^1.0.0
-  material_ui: ^1.1.0
-  motor: ^1.1.0
-  open_filex: ^4.7.0
-  package_info_plus: ^10.2.1
+  image_picker: ^1.2.4
+  material_ui: ^1.11.0
+  open_filex: ^5.0.0
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   riverpod_annotation: ^4.0.6
-  shared_preferences: ^2.5.4
-  supabase_flutter: ^2.12.0
-  url_launcher: ^6.3.2
-  window_manager: ^0.5.2
+  shared_preferences: ^2.5.6
+  supabase_flutter: ^2.18.3
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

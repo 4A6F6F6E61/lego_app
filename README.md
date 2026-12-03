@@ -1,6 +1,6 @@
 # Lego Tracker
 
-A cross-platform LEGO set rebuilding and inventory tracking application. Built with Flutter, Supabase, and Material 3 Expressive.
+A cross-platform LEGO set rebuilding and inventory tracking application. Built with Flutter, Supabase and [forui](https://forui.dev).
 
 ## Features
 
@@ -12,7 +12,8 @@ A cross-platform LEGO set rebuilding and inventory tracking application. Built w
 - **Rebrickable Missing Parts Ordering:** Quick Action to export all pieces marked as "Unable to find" across sets into a new custom Rebrickable Part List. From there, users can directly purchase pieces on BrickLink or BrickOwl using Rebrickable's multi-store buying integration.
 - **Rebrickable Integration:** Securely sync your collection, fetch accurate part metadata, and load official Lego colors.
 - **Brickset Integration:** Automatically fetch and open official PDF building instructions for your sets.
-- **Cross-Platform & Desktop Native:** Optimized for all screen sizes with responsive dashboards, navigation rails, and a seamless native desktop experience (using `window_manager` for window management and `url_launcher` for URL launching).
+- **Identify parts:** Photograph a loose piece (Brickognize) *or* type a part number / name to see which of your sets still need it, and count it right there.
+- **Cross-Platform & Desktop Native:** Responsive layouts from phones to wide desktop windows. On desktop, dialogs open as native windows using Flutter's new multi-window API (see below).
 - **Cloud Sync:** Real-time database and user authentication powered by Supabase.
 
 ## Tech Stack & Architecture
@@ -20,18 +21,18 @@ A cross-platform LEGO set rebuilding and inventory tracking application. Built w
 - **Framework:** [Flutter](https://flutter.dev) (Linux, macOS, Windows, Android, iOS, Web)
 - **State Management:** [Riverpod](https://riverpod.dev/) (`hooks_riverpod` + `riverpod_annotation`)
 - **Backend:** [Supabase](https://supabase.com) (PostgreSQL Database & Auth)
-- **UI / Design System:** 
-  - `material_3_expressive` and `material_ui` for modern, expressive Material components.
-  - `motor` for smooth layout animations.
-- **Native OS Integrations:** `window_manager` configures desktop window sizes and positioning, while `url_launcher` securely opens external URLs across supported platforms.
+- **UI / Design System:** [forui](https://forui.dev) (shadcn-style widgets, Lucide icons) with a LEGO-blue theme, light/dark mode and translucent "glass" surfaces. Small app-specific building blocks live in `lib/components/ui/`.
+- **Desktop windowing:** Flutter's experimental multi-window API (`lib/platform/windowing.dart`) creates the main window and opens dialogs as separate native windows. `url_launcher` opens external links.
 
 ## Core Code Architecture
 
 For future developers and AI agents, here is a high-level overview of how the app is structured:
 
-### Database & Models (`lib/db/models/`)
+### Database & Models (`lib/db/models/`, `lib/data/`)
 - `LegoSet`: Represents a tracked set, linking to Rebrickable's set number, theme, and overall build status.
 - `SetPart`: Represents an individual piece in a set. Tracks `quantityNeeded`, `quantityFound`, `isSpare`, and `isLost`.
+- `SetProgress`: Aggregated found/needed counts of a set (spares excluded).
+- `LegoRepository` (`lib/data/lego_repository.dart`): the only place that talks to Supabase. List queries are paginated because Supabase caps responses at 1000 rows.
 
 ### API Integrations (`lib/api/`)
 - **Rebrickable API**: Separated into services (`lego_api.dart`, `users_api.dart`). Fetches parts lists, colors, and user collections.
@@ -39,21 +40,36 @@ For future developers and AI agents, here is a high-level overview of how the ap
 
 ### State & Providers (`lib/providers/`)
 - `settings.dart`: Manages local application state like the Rebrickable API Key, Brickset API Key, and User Tokens (persisted locally).
-- `db_providers.dart`: Handles Supabase queries, marking parts as lost/spare, updating set statuses, and incrementing found quantities.
+- `db_providers.dart`: Auth-aware data providers (they rebuild when the signed-in account changes). `SetPartsNotifier` applies part edits optimistically, debounces quantity writes, and rolls back + reports via `saveErrorsProvider` when a write fails. `setsProgressProvider` loads the progress of every set in one query. `partLookupProvider` powers the scanner and the part lookup.
 - `rebrickable_providers.dart`: Handles caching complex API data (like the global color palette).
 
 ### UI Tabs (`lib/tabs/`)
-- **Dashboard**: High-level overview, quick actions, and recent sets. Responsive layout adapts from mobile to wide desktop screens.
-- **Sets**: The core list of tracked sets. Features the `DetailsPage` where individual parts are tracked.
-  - `PartDetailDialog`: The modal where users can increment parts or toggle the "Unable to find" / "Spare" flags.
-- **Settings**: Authentication logic, API key configuration, and theme toggles.
+- **Dashboard**: Collection and piece progress, stats, quick actions and the sets currently being built.
+- **Sets**: The core list of tracked sets. Features the `DetailsPage` where individual parts are tracked (two-column layout on wide windows, `Ctrl/⌘+F` focuses the part search).
+  - `PartDetailDialog`: Live part details: found count, "Unable to find" / "Spare" flags, BrickLink/Rebrickable links.
+  - Set actions: mark all found, reset progress, export lost parts, open on Rebrickable.
+- **Identify**: Brickognize photo recognition and manual part number/name lookup across the collection.
+- **Settings**: Account, API keys, Rebrickable linking & sync, theme (system/light/dark) and default part sorting.
+
+### Dialogs
+Show dialogs with `showAppDialog` / `showAppSheet` / `confirmAction` (`lib/components/ui/dialogs.dart`) and close them with `closeDialog(context, result)`, never `Navigator.pop`: the same content is shown as a native window on desktop, a blurred overlay elsewhere and a bottom sheet on phones.
 
 ## 💻 Running the App
 
-1. Ensure you have the Flutter SDK (via [FVM](https://fvm.app/) recommended, checking `pubspec.yaml` for exact version constraint).
+1. Ensure you have the Flutter SDK (via [FVM](https://fvm.app/) recommended; the project uses the `main` channel, see `.fvmrc`).
 2. Configure Supabase environment variables if building from scratch (the app currently initializes with a public key in `main.dart`).
-3. Run `flutter pub get` to install dependencies.
+3. Run `flutter pub get` to install dependencies (and `dart run build_runner build` after changing providers).
 4. Run `flutter run -d <platform>` to start the app.
+
+### Native desktop windows (experimental)
+
+Flutter's multi-window API is still experimental and only available on the `main` channel behind a feature flag:
+
+```bash
+flutter config --enable-windowing
+```
+
+With the flag on, Linux and Windows builds create their windows from Dart: the main window (1280×800, minimum 380×520) and a separate, modal native window for each dialog. Without the flag, and on Android, iOS, web and macOS, the app runs as a normal single-window app and dialogs are in-app overlays, so mobile builds are unaffected. macOS is not enabled yet because its runner shows the storyboard window immediately; it needs the headless-engine runner setup from Flutter's `examples/multiple_windows` first. The API may change with any Flutter update; everything that touches it lives in `lib/platform/windowing.dart`.
 
 ## Android releases and Obtainium
 

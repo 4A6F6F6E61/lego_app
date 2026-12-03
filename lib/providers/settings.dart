@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lego_app/util.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -76,12 +77,8 @@ class PartSortNotifier extends Notifier<PartSortOption> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    final val = prefs.getString(_key);
-    if (val == PartSortOption.type.name) {
-      state = PartSortOption.type;
-    } else if (val == PartSortOption.color.name) {
-      state = PartSortOption.color;
-    }
+    final stored = PartSortOption.values.asNameMap()[prefs.getString(_key)];
+    if (stored != null) state = stored;
   }
 
   Future<void> set(PartSortOption option) async {
@@ -94,3 +91,28 @@ class PartSortNotifier extends Notifier<PartSortOption> {
 final partSortProvider = NotifierProvider<PartSortNotifier, PartSortOption>(
   PartSortNotifier.new,
 );
+
+/// Light / dark / follow-the-system appearance, persisted locally.
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  static const _key = 'themeMode';
+
+  @override
+  ThemeMode build() {
+    _load();
+    return ThemeMode.system;
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = ThemeMode.values.asNameMap()[prefs.getString(_key)];
+    if (stored != null) state = stored;
+  }
+
+  Future<void> set(ThemeMode mode) async {
+    state = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, mode.name);
+  }
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);

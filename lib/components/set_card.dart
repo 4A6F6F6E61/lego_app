@@ -1,44 +1,32 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:forui/forui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/providers/db_providers.dart';
-import 'package:lego_app/util.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:lego_app/theme/app_theme.dart';
+
+/// Height of a [SetCard]; grids use it as their fixed main-axis extent.
+const kSetCardHeight = 268.0;
 
 class SetCard extends ConsumerWidget {
   const SetCard({super.key, required this.set});
+
   final LegoSet set;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final partsAsync = ref.watch(setPartsNotifierProvider(set.id));
+    final theme = context.theme;
+    final colors = theme.colors;
+    // Only rebuilds when *this* set's progress changes.
+    final progress = ref.watch(setsProgressProvider.select((all) => all.value?[set.id]));
 
-    final (statusLabel, statusColor, statusIcon) = switch (set.status) {
-      LegoSetStatus.built => ('Built', const Color(0xFF10B981), Icons.check_circle_rounded),
-      LegoSetStatus.currentlyBuilding => (
-        'Building',
-        const Color(0xFFF59E0B),
-        Icons.handyman_rounded,
-      ),
-      LegoSetStatus.backlog => ('Backlog', const Color(0xFF3B82F6), Icons.inventory_2_outlined),
-    };
-
-    final progress = partsAsync.when(
-      data: (parts) => calculateProgress(parts),
-      loading: () => 0.0,
-      error: (err, stack) => 0.0,
-    );
-
-    return M3ECard(
-      variant: M3ECardVariant.filled,
+    return Surface(
       padding: EdgeInsets.zero,
-      borderRadius: BorderRadius.circular(16),
-      border: BorderSide(color: statusColor.withValues(alpha: 0.8), width: 1.5),
-      clipBehavior: Clip.antiAlias,
-      onPressed: () => context.go('/sets/details/${set.id}'),
+      clip: true,
+      semanticsLabel: '${set.name}, ${set.status.label}',
+      onPress: () => context.go('/sets/details/${set.id}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -46,133 +34,58 @@ class SetCard extends ConsumerWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Container(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                  child: set.imgUrl != null
-                      ? CachedNetworkImage(
-                          imageUrl: proxiedImageUrl(set.imgUrl!),
-                          fit: BoxFit.contain,
-                          placeholder: (context, url) => const Center(
-                            child: SizedBox.square(
-                              dimension: 24,
-                              child: M3EProgressIndicator.circular(),
-                            ),
-                          ),
-                          errorWidget: (context, url, error) => const Center(
-                            child: Icon(Icons.extension_outlined, size: 40, color: Colors.grey),
-                          ),
-                        )
-                      : const Center(
-                          child: Icon(Icons.extension_outlined, size: 40, color: Colors.grey),
-                        ),
-                ),
-                // Top overlay gradient for badges
+                ItemImage(url: set.imgUrl, padding: 18, radius: 0),
                 Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 44,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.black.withValues(alpha: 0.3), Colors.transparent],
-                      ),
-                    ),
-                  ),
-                ),
-                // Set number badge
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '#${set.setNum}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ),
+                  top: 10,
+                  right: 10,
+                  child: Pill(label: set.status.label, icon: set.status.icon, color: set.status.color, solid: true),
                 ),
               ],
             ),
           ),
-          // Bottom Info panel
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(color: theme.colorScheme.surfaceContainer),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   set.name,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600, color: colors.foreground),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Row(
                   children: [
-                    if (set.year != null) ...[
-                      Icon(
-                        Icons.calendar_today_rounded,
-                        size: 12,
-                        color: theme.colorScheme.outline,
+                    Expanded(
+                      child: Text(
+                        ['#${set.setNum}', if (set.year != null) '${set.year}'].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${set.year}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                    ),
+                    if (progress != null && progress.lostLots > 0) ...[
+                      const SizedBox(width: 8),
+                      Pill(label: '${progress.lostLots} lost', color: AppPalette.lost),
                     ],
-                    const Spacer(),
-                    if (partsAsync.value != null) ...[
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 5),
+                    const SizedBox(width: 8),
+                    if (progress != null)
                       Text(
-                        '${(progress * 100).toInt()}% found',
-                        style: TextStyle(
-                          color: getProgressColor(progress),
+                        progress.totalNeeded == 0 ? 'No parts' : '${progress.percent}%',
+                        style: theme.typography.body.xs.copyWith(
+                          color: AppPalette.progress(progress.fraction),
                           fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
                         ),
                       ),
-                    ],
                   ],
                 ),
-                if (set.status == LegoSetStatus.currentlyBuilding && partsAsync.value != null) ...[
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: M3EProgressIndicator.linearWavy(
-                      value: progress,
-                      color: getProgressColor(progress),
-                      trackColor: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
-                      strokeWidth: 3.5,
-                      trackStrokeWidth: 3.5,
-                    ),
-                  ),
-                ],
+                const SizedBox(height: 10),
+                ProgressBar(
+                  value: progress?.fraction ?? 0,
+                  color: progress == null ? colors.mutedForeground : AppPalette.progress(progress.fraction),
+                  height: 5,
+                ),
               ],
             ),
           ),
