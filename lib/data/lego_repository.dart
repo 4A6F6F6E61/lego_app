@@ -1,5 +1,7 @@
-import 'package:lego_app/db/db.dart';
+import 'dart:typed_data';
+
 import 'package:lego_app/db/models/lego_set.dart';
+import 'package:lego_app/db/models/profile.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/db/models/set_progress.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,14 +11,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Widgets and providers never build queries themselves, which keeps the table/column names, pagination and error
 /// handling consistent.
 class LegoRepository {
-  const LegoRepository();
+  /// Uses [client] when given (tests against a local Supabase), otherwise the app's initialized client.
+  const LegoRepository({SupabaseClient? client}) : _injectedClient = client;
+
+  final SupabaseClient? _injectedClient;
+
+  SupabaseClient get _client => _injectedClient ?? Supabase.instance.client;
 
   /// Supabase (PostgREST) silently caps every response at 1000 rows by default. Large sets (and anything that spans
   /// the whole collection) easily exceed that, so list queries are fetched page by page.
   static const _pageSize = 1000;
 
   String get _userId {
-    final id = auth.currentUser?.id;
+    final id = _client.auth.currentUser?.id;
     if (id == null) throw StateError('Not signed in');
     return id;
   }
@@ -33,24 +40,103 @@ class LegoRepository {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Profile (shared by all Super apps: `public.profiles` + the `avatars` bucket, see Super's migrations)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /// The app's default schema is `lego_app`; profiles live in the shared `public` schema.
+  SupabaseQueryBuilder get _profiles => _client.schema('public').from('profiles');
+
+  /// The signed-in user's profile, or null when it doesn't exist (e.g. the profiles migration isn't deployed yet).
+  Future<Profile?> fetchProfile() async {
+    try {
+      final row = await _profiles.select().eq('id', _userId).maybeSingle();
+      return row == null ? null : Profile.fromJson(row);
+    } on PostgrestException catch (e) {
+      // 42P01 / PGRST205: the table doesn't exist on this backend yet. Profiles are optional; the app falls back to
+      // the email address.
+      if (e.code == '42P01' || e.code == 'PGRST205') return null;
+      rethrow;
+    }
+  }
+
+  Future<Profile> updateProfile({required String? displayName, required String? username}) async {
+    try {
+      final row = await _profiles
+          .update({'display_name': displayName, 'username': username})
+          .eq('id', _userId)
+          .select()
+          .single();
+      return Profile.fromJson(row);
+    } on PostgrestException catch (e) {
+      throw RepositoryException(switch (e.code) {
+        '23505' => 'That username is already taken.',
+        '23514' => 'Please check your name and username.',
+        _ => e.message,
+      });
+    }
+  }
+
+  /// Uploads a new avatar and points the profile at it. Each upload gets a new file name, so image caches in every
+  /// app pick up the change; older files of the user are removed afterwards.
+  Future<Profile> uploadAvatar(Uint8List bytes, {required String extension}) async {
+    final bucket = _client.storage.from('avatars');
+    final ext = extension.toLowerCase().replaceAll('jpeg', 'jpg');
+    final path = '$_userId/${DateTime.now().millisecondsSinceEpoch}.$ext';
+    await bucket.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: switch (ext) {
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        _ => 'image/jpeg',
+      }),
+    );
+    final profile = await _setAvatarUrl(bucket.getPublicUrl(path));
+    await _removeAvatarFiles(except: path);
+    return profile;
+  }
+
+  Future<Profile> removeAvatar() async {
+    final profile = await _setAvatarUrl(null);
+    await _removeAvatarFiles();
+    return profile;
+  }
+
+  Future<Profile> _setAvatarUrl(String? url) async {
+    final row = await _profiles.update({'avatar_url': url}).eq('id', _userId).select().single();
+    return Profile.fromJson(row);
+  }
+
+  Future<void> _removeAvatarFiles({String? except}) async {
+    try {
+      final bucket = _client.storage.from('avatars');
+      final files = await bucket.list(path: _userId);
+      final stale = [for (final f in files) '$_userId/${f.name}'].where((p) => p != except).toList();
+      if (stale.isNotEmpty) await bucket.remove(stale);
+    } catch (_) {
+      // Leftover files are harmless; never fail the profile change because of them.
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
   // Sets
   // ---------------------------------------------------------------------------------------------------------------
 
-  Stream<List<LegoSet>> watchSets() => supabase
+  Stream<List<LegoSet>> watchSets() => _client
       .from('sets')
       .stream(primaryKey: ['id'])
       .eq('user_id', _userId)
       .order('set_num', ascending: true)
       .map((rows) => rows.map(LegoSet.fromJson).toList());
 
-  Stream<LegoSet?> watchSet(String setId) => supabase
+  Stream<LegoSet?> watchSet(String setId) => _client
       .from('sets')
       .stream(primaryKey: ['id'])
       .eq('id', setId)
       .map((rows) => rows.isEmpty ? null : LegoSet.fromJson(rows.first));
 
   Future<void> updateSetStatus(String setId, LegoSetStatus status) =>
-      supabase.from('sets').update({'status': status.index}).eq('id', setId);
+      _client.from('sets').update({'status': status.index}).eq('id', setId);
 
   // ---------------------------------------------------------------------------------------------------------------
   // Parts
@@ -58,7 +144,7 @@ class LegoRepository {
 
   Future<List<SetPart>> fetchSetParts(String setId) async {
     final rows = await _fetchAll(
-      () => supabase
+      () => _client
           .from('set_parts')
           .select()
           .eq('set_id', setId)
@@ -72,7 +158,7 @@ class LegoRepository {
   /// All parts flagged as "unable to find" across the whole collection.
   Future<List<SetPart>> fetchLostParts() async {
     final rows = await _fetchAll(
-      () => supabase
+      () => _client
           .from('set_parts')
           .select()
           .eq('user_id', _userId)
@@ -88,7 +174,7 @@ class LegoRepository {
   /// its complete parts list.
   Future<Map<String, SetProgress>> fetchAllSetProgress() async {
     final rows = await _fetchAll(
-      () => supabase
+      () => _client
           .from('set_parts')
           .select('set_id, quantity_needed, quantity_found, is_spare, is_lost')
           .eq('user_id', _userId)
@@ -123,7 +209,7 @@ class LegoRepository {
     final cleaned = query.trim();
     if (cleaned.isEmpty) return const [];
 
-    final base = supabase.from('set_parts').select().eq('user_id', _userId);
+    final base = _client.from('set_parts').select().eq('user_id', _userId);
     final PostgrestList partRows;
     if (exact) {
       partRows = await base.ilike('part_num', _escapeLike(cleaned)).order('color_id').limit(500);
@@ -142,7 +228,7 @@ class LegoRepository {
       partsBySet.putIfAbsent(part.setId, () => []).add(part);
     }
 
-    final setRows = await supabase.from('sets').select().inFilter('id', partsBySet.keys.toList());
+    final setRows = await _client.from('sets').select().inFilter('id', partsBySet.keys.toList());
     final matches = setRows
         .map(LegoSet.fromJson)
         .map((set) => PartSetMatch(set: set, parts: partsBySet[set.id] ?? const []))
@@ -164,7 +250,7 @@ class LegoRepository {
       'is_lost': ?isLost,
     };
     assert(values.isNotEmpty, 'Nothing to update');
-    return supabase.from('set_parts').update(values).eq('id', partId);
+    return _client.from('set_parts').update(values).eq('id', partId);
   }
 
   /// Marks every part of a set as found (or resets the set when [found] is false) server-side.
@@ -180,7 +266,7 @@ class LegoRepository {
   Future<Map<String, dynamic>> _invoke(String function, Map<String, dynamic> body) async {
     final FunctionResponse response;
     try {
-      response = await supabase.functions.invoke(function, body: body);
+      response = await _client.functions.invoke(function, body: body);
     } on FunctionException catch (e) {
       throw RepositoryException(_errorMessage(e.details) ?? 'Request failed (status ${e.status})');
     }

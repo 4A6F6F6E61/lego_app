@@ -77,6 +77,7 @@ Future<T?> showAppSheet<T>({
   required WidgetBuilder builder,
   Size size = const Size(440, 420),
   String? title,
+  double maxHeightRatio = 9 / 16,
 }) {
   final isPhone = MediaQuery.sizeOf(context).width < 600;
   if (!isPhone || canOpenDialogWindow(context)) {
@@ -87,6 +88,7 @@ Future<T?> showAppSheet<T>({
     context: context,
     side: FLayout.btt,
     useRootNavigator: true,
+    mainAxisMaxRatio: maxHeightRatio,
     builder: (sheetContext) => DialogHandle(
       windowed: false,
       close: (result) => Navigator.of(sheetContext).pop(result as T?),

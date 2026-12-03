@@ -13,6 +13,7 @@ import 'package:lego_app/components/part_card.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/data/lego_repository.dart';
 import 'package:lego_app/db/models/lego_set.dart';
+import 'package:lego_app/db/models/profile.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/db/models/set_progress.dart';
 import 'package:lego_app/providers/db_providers.dart';
@@ -25,6 +26,7 @@ import 'package:lego_app/theme/app_theme.dart';
 import 'package:lego_app/util.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 SetPart part(
   int id, {
@@ -63,6 +65,7 @@ class FakeRepository extends LegoRepository {
   FakeRepository({List<SetPart> parts = const []}) : parts = List.of(parts);
 
   final List<SetPart> parts;
+  Profile? profile = const Profile(id: 'user-1');
   final writes = <({int id, int? quantityFound, bool? isSpare, bool? isLost})>[];
   final bulk = <({String setId, bool found})>[];
   bool failWrites = false;
@@ -85,6 +88,15 @@ class FakeRepository extends LegoRepository {
   Future<void> updatePart(int partId, {int? quantityFound, bool? isSpare, bool? isLost}) async {
     if (failWrites) throw const RepositoryException('offline');
     writes.add((id: partId, quantityFound: quantityFound, isSpare: isSpare, isLost: isLost));
+  }
+
+  @override
+  Future<Profile?> fetchProfile() async => profile;
+
+  @override
+  Future<Profile> updateProfile({required String? displayName, required String? username}) async {
+    if (username == 'taken') throw const RepositoryException('That username is already taken.');
+    return profile = Profile(id: 'user-1', displayName: displayName, username: username, avatarUrl: profile?.avatarUrl);
   }
 
   @override
@@ -212,6 +224,67 @@ void main() {
       final parsed = LegoInstruction.fromJson({'description': '  ', 'URL': 'https://example.com/a.pdf'});
       expect(parsed.description, 'Instruction Booklet');
       expect(parsed.url, 'https://example.com/a.pdf');
+    });
+  });
+
+  group('Profile', () {
+    test('name falls back from display name to username to email', () {
+      expect(const Profile(id: 'u', displayName: ' Alice ', username: 'ali').nameOr('a@x.com'), 'Alice');
+      expect(const Profile(id: 'u', username: 'ali').nameOr('a@x.com'), 'ali');
+      expect(const Profile(id: 'u').nameOr('very.long.address@example.com'), 'very.long.address');
+      expect(Profile.fallbackName(null), 'You');
+    });
+
+    test('initials', () {
+      expect(Profile.initials('Alice Builder'), 'AB');
+      expect(Profile.initials('alice'), 'A');
+      expect(Profile.initials('very.long.address'), 'VA');
+      expect(Profile.initials('  '), '?');
+    });
+
+    test('username validation matches the database rule', () {
+      expect(validateUsername(''), isNull);
+      expect(validateUsername('brick_builder.42'), isNull);
+      expect(validateUsername('ab'), isNotNull);
+      expect(validateUsername('Bad Name'), isNotNull);
+      expect(validateUsername('a' * 31), isNotNull);
+    });
+
+    test('account info and profile updates', () async {
+      final repository = FakeRepository();
+      final container = ProviderContainer(
+        overrides: [
+          repositoryProvider.overrideWithValue(repository),
+          currentUserIdProvider.overrideWithValue('user-1'),
+          currentUserProvider.overrideWith(
+            (ref) => Stream.value(
+              User.fromJson({
+                'id': 'user-1',
+                'app_metadata': <String, dynamic>{},
+                'user_metadata': <String, dynamic>{},
+                'aud': 'authenticated',
+                'created_at': '2024-01-01T00:00:00Z',
+                'email': 'builder@example.com',
+              }),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(accountProvider, (_, _) {});
+      await container.read(currentUserProvider.future);
+      await container.read(currentProfileProvider.future);
+      expect(container.read(accountProvider)!.name, 'builder');
+
+      await container.read(currentProfileProvider.notifier).updateDetails(displayName: 'Alice Builder', username: 'alice');
+      expect(container.read(accountProvider)!.name, 'Alice Builder');
+      expect(container.read(accountProvider)!.initials, 'AB');
+
+      await expectLater(
+        container.read(currentProfileProvider.notifier).updateDetails(displayName: null, username: 'taken'),
+        throwsA(isA<RepositoryException>()),
+      );
+      expect(container.read(accountProvider)!.name, 'Alice Builder', reason: 'failed update keeps the old profile');
     });
   });
 

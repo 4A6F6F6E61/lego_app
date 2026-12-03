@@ -51,6 +51,9 @@ For future developers and AI agents, here is a high-level overview of how the ap
 - **Identify**: Brickognize photo recognition and manual part number/name lookup across the collection.
 - **Settings**: Account, API keys, Rebrickable linking & sync, theme (system/light/dark) and default part sorting.
 
+### Shared profiles
+Display name, username and profile picture are shared by all apps on the Super backend: they live in `public.profiles` and the public `avatars` storage bucket, created by the migration in `Super/supabase/migrations/`. The app's own data stays in the `lego_app` schema; the repository reads profiles with `supabase.schema('public')`. If the backend has no profiles yet, the app falls back to the email address. `test/profiles_local_supabase_test.dart` checks the whole flow against a local Super stack (see the comment at the top of the file).
+
 ### Dialogs
 Show dialogs with `showAppDialog` / `showAppSheet` / `confirmAction` (`lib/components/ui/dialogs.dart`) and close them with `closeDialog(context, result)`, never `Navigator.pop`: the same content is shown as a native window on desktop, a blurred overlay elsewhere and a bottom sheet on phones.
 

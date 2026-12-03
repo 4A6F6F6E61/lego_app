@@ -355,3 +355,30 @@ class LogoMark extends StatelessWidget {
 
 /// Bottom padding for scrollable pages: includes the space reserved for the floating bottom bar on phones.
 double pageBottomPadding(BuildContext context) => MediaQuery.paddingOf(context).bottom + 32;
+
+/// A round user avatar: the profile picture, or initials when there is none (or it fails to load).
+class UserAvatar extends StatelessWidget {
+  const UserAvatar({super.key, required this.initials, this.url, this.size = 32});
+
+  final String initials;
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Text(initials, style: TextStyle(fontSize: size * 0.38, fontWeight: FontWeight.w600));
+    if (url == null || url!.isEmpty) return FAvatar.raw(size: size, child: fallback);
+    return FAvatar(
+      image: CachedNetworkImageProvider(proxiedImageUrl(url!)),
+      size: size,
+      semanticsLabel: 'Profile picture',
+      fallback: fallback,
+    );
+  }
+}
+
+/// From this window width on, the app shows the sidebar instead of the bottom bar.
+const kSidebarMinWidth = 760.0;
+
+/// Whether the sidebar (and with it the account menu) is visible.
+bool showsSidebar(BuildContext context) => MediaQuery.sizeOf(context).width >= kSidebarMinWidth;

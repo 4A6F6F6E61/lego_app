@@ -10,6 +10,7 @@ import 'package:lego_app/platform/windowing.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/settings.dart';
 import 'package:lego_app/tabs/settings/login_modal.dart';
+import 'package:lego_app/tabs/settings/profile_section.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:lego_app/util.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
@@ -21,12 +22,11 @@ class SettingsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final packageInfo = useFuture(useMemoized(PackageInfo.fromPlatform));
-    final user = ref.watch(currentUserProvider).value;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PageHeader(title: 'Settings', subtitle: 'Integrations, appearance and account'),
+        const PageHeader(title: 'Settings', subtitle: 'Profile, integrations and appearance'),
         Expanded(
           child: ListView(
             padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
@@ -37,39 +37,8 @@ class SettingsPage extends HookConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (user != null) ...[
-                        Surface(
-                          child: Row(
-                            children: [
-                              FAvatar.raw(size: 44, child: Text((user.email ?? 'U').characters.first.toUpperCase())),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      user.email ?? 'Signed in',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: context.theme.typography.body.md.copyWith(fontWeight: FontWeight.w600),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    const Pill(label: 'Signed in', color: AppPalette.success),
-                                  ],
-                                ),
-                              ),
-                              FButton(
-                                variant: FButtonVariant.outline,
-                                mainAxisSize: MainAxisSize.min,
-                                prefix: const Icon(FLucideIcons.logOut),
-                                onPress: () => confirmAndSignOut(context),
-                                child: const Text('Sign out'),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+                      const ProfileCard(),
+                      const SizedBox(height: 16),
                       const _RebrickableSection(),
                       const SizedBox(height: 16),
                       const _BricksetSection(),
@@ -77,6 +46,16 @@ class SettingsPage extends HookConsumerWidget {
                       const _AppearanceSection(),
                       const SizedBox(height: 16),
                       _AboutSection(version: packageInfo.data?.version),
+                      // Phones have no sidebar account menu, so sign out lives at the end of Settings there.
+                      if (!showsSidebar(context)) ...[
+                        const SizedBox(height: 16),
+                        FButton(
+                          variant: FButtonVariant.outline,
+                          prefix: const Icon(FLucideIcons.logOut),
+                          onPress: () => confirmAndSignOut(context),
+                          child: const Text('Sign out'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

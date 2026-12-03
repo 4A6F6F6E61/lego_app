@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lego_app/data/lego_repository.dart';
 import 'package:lego_app/db/db.dart';
+import 'dart:typed_data';
+
 import 'package:lego_app/db/models/lego_set.dart';
+import 'package:lego_app/db/models/profile.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/db/models/set_progress.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -29,6 +32,56 @@ Stream<User?> currentUser(Ref ref) async* {
 
 @Riverpod(keepAlive: true)
 String? currentUserId(Ref ref) => ref.watch(currentUserProvider).value?.id ?? auth.currentUser?.id;
+
+// -------------------------------------------------------------------------------------------------------------------
+// Profile
+// -------------------------------------------------------------------------------------------------------------------
+
+/// The signed-in user's shared profile (name, username, avatar). Null when signed out or when the backend doesn't
+/// have profiles yet.
+@Riverpod(keepAlive: true)
+class CurrentProfile extends _$CurrentProfile {
+  @override
+  Future<Profile?> build() async {
+    if (ref.watch(currentUserIdProvider) == null) return null;
+    return ref.watch(repositoryProvider).fetchProfile();
+  }
+
+  Future<void> updateDetails({required String? displayName, required String? username}) async =>
+      state = AsyncData(await ref.read(repositoryProvider).updateProfile(displayName: displayName, username: username));
+
+  Future<void> setAvatar(Uint8List bytes, {required String extension}) async =>
+      state = AsyncData(await ref.read(repositoryProvider).uploadAvatar(bytes, extension: extension));
+
+  Future<void> removeAvatar() async => state = AsyncData(await ref.read(repositoryProvider).removeAvatar());
+}
+
+/// What the UI shows for the signed-in user, with fallbacks when the profile is empty.
+class AccountInfo {
+  const AccountInfo({required this.name, required this.email, required this.avatarUrl, required this.profile});
+
+  final String name;
+  final String? email;
+  final String? avatarUrl;
+  final Profile? profile;
+
+  String get initials => Profile.initials(name);
+
+  String? get username => profile?.username;
+}
+
+@Riverpod(keepAlive: true)
+AccountInfo? account(Ref ref) {
+  final user = ref.watch(currentUserProvider).value;
+  if (user == null) return null;
+  final profile = ref.watch(currentProfileProvider).value;
+  return AccountInfo(
+    name: profile?.nameOr(user.email) ?? Profile.fallbackName(user.email),
+    email: user.email,
+    avatarUrl: profile?.avatarUrl,
+    profile: profile,
+  );
+}
 
 // -------------------------------------------------------------------------------------------------------------------
 // Save errors

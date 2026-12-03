@@ -20,7 +20,7 @@ class DashboardPage extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(title: 'Dashboard', subtitle: _greeting()),
+        PageHeader(title: 'Dashboard', subtitle: _greeting(ref.watch(accountProvider)?.name)),
         Expanded(
           child: switch (setsAsync) {
             AsyncData(value: final sets) => _DashboardContent(sets: sets),
@@ -36,10 +36,11 @@ class DashboardPage extends ConsumerWidget {
     );
   }
 
-  static String _greeting() {
+  static String _greeting(String? name) {
     final hour = DateTime.now().hour;
     final part = hour < 12 ? 'morning' : (hour < 18 ? 'afternoon' : 'evening');
-    return 'Good $part — here is how your rebuilds are going.';
+    final firstName = name?.split(' ').first;
+    return 'Good $part${firstName == null ? '' : ', $firstName'} — here is how your rebuilds are going.';
   }
 }
 

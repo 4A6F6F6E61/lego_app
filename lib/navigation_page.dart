@@ -6,6 +6,7 @@ import 'package:lego_app/components/account_actions.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/settings.dart';
+import 'package:lego_app/tabs/settings/profile_section.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 class _Destination {
@@ -41,7 +42,7 @@ class NavigationPage extends StatelessWidget {
     return AppBackdrop(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 760) {
+          if (constraints.maxWidth >= kSidebarMinWidth) {
             return Row(
               children: [
                 Padding(
@@ -125,7 +126,7 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.theme;
     final colors = theme.colors;
-    final email = ref.watch(currentUserProvider).value?.email;
+    final account = ref.watch(accountProvider);
 
     return FSidebar(
       style: const FSidebarStyleDelta.delta(
@@ -162,7 +163,7 @@ class _Sidebar extends ConsumerWidget {
           ),
         ],
       ),
-      footer: email == null ? null : _AccountMenu(email: email),
+      footer: account == null ? null : _AccountMenu(account: account),
       children: [
         FSidebarGroup(
           children: [
@@ -180,20 +181,18 @@ class _Sidebar extends ConsumerWidget {
   }
 }
 
-/// The account button at the bottom of the sidebar: opens a menu with the theme switch and sign out.
-///
-/// (It used to just navigate to Settings, duplicating the Settings entry right above it.)
+/// The account button at the bottom of the sidebar: opens a menu with the profile, theme switch and sign out.
 class _AccountMenu extends ConsumerWidget {
-  const _AccountMenu({required this.email});
+  const _AccountMenu({required this.account});
 
-  final String email;
+  final AccountInfo account;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.theme;
     final colors = theme.colors;
     final themeMode = ref.watch(themeModeProvider);
-    final avatar = FAvatar.raw(size: 30, child: Text(email.characters.first.toUpperCase()));
+    final avatar = UserAvatar(initials: account.initials, url: account.avatarUrl, size: 32);
 
     FItem themeItem(ThemeMode mode, IconData icon, String label, FPopoverController controller) => FItem(
       prefix: Icon(icon),
@@ -210,14 +209,24 @@ class _AccountMenu extends ConsumerWidget {
       // Opens upwards from the bottom of the sidebar.
       menuAnchor: Alignment.bottomLeft,
       childAnchor: Alignment.topLeft,
-      // The outer `context` (not the popover's) is used for sign out: the popover closes before the dialog opens.
+      // The outer `context` (not the popover's) opens follow-up dialogs: the popover closes before they appear.
       menuBuilder: (_, controller, _) => [
         FItemGroup(
           children: [
             FItem(
               prefix: avatar,
-              title: Text(email, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: const Text('Signed in'),
+              title: Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: account.username == null
+                  ? null
+                  : Text('@${account.username}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            FItem(
+              prefix: const Icon(FLucideIcons.userPen),
+              title: const Text('Edit profile'),
+              onPress: () {
+                controller.hide();
+                showEditProfile(context);
+              },
             ),
           ],
         ),
@@ -259,11 +268,24 @@ class _AccountMenu extends ConsumerWidget {
               avatar,
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      account.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: colors.foreground),
+                    ),
+                    if (account.username != null)
+                      Text(
+                        '@${account.username}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+                      ),
+                  ],
                 ),
               ),
               Icon(FLucideIcons.chevronsUpDown, size: 16, color: colors.mutedForeground),
