@@ -299,6 +299,17 @@ class _ActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
+    final subtitleStyle = theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground);
+    // Every tile reserves one title line and two subtitle lines, so all tiles have the same size no matter how
+    // their text wraps (longer text is cut off with "…").
+    final painter = TextPainter(
+      text: TextSpan(text: 'A\nA', style: subtitleStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final twoLines = painter.height;
+    painter.dispose();
+
     return Surface(
       padding: const EdgeInsets.all(14),
       onPress: onPress,
@@ -312,9 +323,14 @@ class _ActionTile extends StatelessWidget {
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: theme.colors.foreground),
                 ),
-                Text(subtitle, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
+                SizedBox(
+                  height: twoLines,
+                  child: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: subtitleStyle),
+                ),
               ],
             ),
           ),

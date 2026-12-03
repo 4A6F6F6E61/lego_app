@@ -279,7 +279,7 @@ class PageHeader extends StatelessWidget {
   }
 }
 
-/// Lays out [children] in a responsive grid that wraps (without requiring a fixed aspect ratio).
+/// Lays out [children] in a responsive grid with equal-height rows (without requiring a fixed aspect ratio).
 class ResponsiveWrap extends StatelessWidget {
   const ResponsiveWrap({super.key, required this.children, required this.minItemWidth, this.spacing = 12});
 
@@ -292,12 +292,36 @@ class ResponsiveWrap extends StatelessWidget {
     if (children.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = ((constraints.maxWidth + spacing) / (minItemWidth + spacing)).floor().clamp(1, children.length);
+        var columns = ((constraints.maxWidth + spacing) / (minItemWidth + spacing)).floor().clamp(1, children.length);
+        // Prefer full rows (e.g. 4 items as 2×2 rather than 3 + 1).
+        while (columns > 1 && children.length % columns != 0) {
+          columns--;
+        }
         final itemWidth = (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: [for (final child in children) SizedBox(width: itemWidth, child: child)],
+        // Rows instead of a Wrap: every item in a row gets the height of the tallest one, so cards line up even
+        // when one of them has more text.
+        final rows = <Widget>[];
+        for (var start = 0; start < children.length; start += columns) {
+          final rowItems = children.sublist(start, (start + columns).clamp(0, children.length));
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < columns; i++) ...[
+                    if (i > 0) SizedBox(width: spacing),
+                    SizedBox(width: itemWidth, child: i < rowItems.length ? rowItems[i] : null),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, row) in rows.indexed) ...[if (i > 0) SizedBox(height: spacing), row],
+          ],
         );
       },
     );
