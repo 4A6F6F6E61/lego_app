@@ -78,17 +78,21 @@ class NavigationPage extends StatelessWidget {
                 bottom: media.padding.bottom + _gap,
                 child: _FloatingPanel(
                   radius: 24,
-                  child: FBottomNavigationBar(
-                    index: navShell.currentIndex,
-                    onChange: _select,
-                    safeAreaBottom: true,
-                    style: const FBottomNavigationBarStyleDelta.delta(
-                      decoration: DecorationDelta.value(BoxDecoration()),
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: FBottomNavigationBar(
+                      index: navShell.currentIndex,
+                      onChange: _select,
+                      safeAreaBottom: true,
+                      style: const FBottomNavigationBarStyleDelta.delta(
+                        decoration: DecorationDelta.value(BoxDecoration()),
+                      ),
+                      children: [
+                        for (final destination in _destinations)
+                          FBottomNavigationBarItem(icon: Icon(destination.icon), label: Text(destination.label)),
+                      ],
                     ),
-                    children: [
-                      for (final destination in _destinations)
-                        FBottomNavigationBarItem(icon: Icon(destination.icon), label: Text(destination.label)),
-                    ],
                   ),
                 ),
               ),

@@ -57,3 +57,7 @@ dist
 
 # FVM Version Cache
 .fvm/
+
+
+# Codex attachments
+.codex-attachments/
