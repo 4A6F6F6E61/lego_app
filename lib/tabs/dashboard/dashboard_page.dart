@@ -20,10 +20,12 @@ class DashboardPage extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(title: 'Dashboard', subtitle: _greeting(ref.watch(accountProvider)?.name)),
         Expanded(
           child: switch (setsAsync) {
-            AsyncData(value: final sets) => _DashboardContent(sets: sets),
+            AsyncData(value: final sets) => _DashboardContent(
+              sets: sets,
+              greeting: _greeting(ref.watch(accountProvider)?.name),
+            ),
             AsyncError(:final error) => ErrorView(
               error: error,
               title: 'Could not load your collection',
@@ -45,16 +47,15 @@ class DashboardPage extends ConsumerWidget {
 }
 
 class _DashboardContent extends ConsumerWidget {
-  const _DashboardContent({required this.sets});
+  const _DashboardContent({required this.sets, required this.greeting});
 
   final List<LegoSet> sets;
+  final String greeting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(setsProgressProvider).value ?? const <String, SetProgress>{};
-    final count = {
-      for (final status in LegoSetStatus.values) status: sets.where((s) => s.status == status).length,
-    };
+    final count = {for (final status in LegoSetStatus.values) status: sets.where((s) => s.status == status).length};
     final building = sets.where((s) => s.status == LegoSetStatus.currentlyBuilding).toList()
       ..sort((a, b) => (progress[b.id]?.fraction ?? 0).compareTo(progress[a.id]?.fraction ?? 0));
 
@@ -65,6 +66,7 @@ class _DashboardContent extends ConsumerWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
+        PageHeader(title: 'Dashboard', subtitle: greeting),
         _OverviewCard(
           builtSets: count[LegoSetStatus.built]!,
           totalSets: sets.length,
@@ -264,7 +266,10 @@ class _StatTile extends StatelessWidget {
               children: [
                 Text(
                   '$value',
-                  style: theme.typography.display.xl.copyWith(fontWeight: FontWeight.w800, color: theme.colors.foreground),
+                  style: theme.typography.display.xl.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: theme.colors.foreground,
+                  ),
                 ),
                 Text(
                   label,

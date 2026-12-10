@@ -61,11 +61,15 @@ class NavigationPage extends StatelessWidget {
           return Stack(
             children: [
               Positioned.fill(
-                child: MediaQuery(
-                  data: media.copyWith(
-                    padding: media.padding.copyWith(bottom: media.padding.bottom + _bottomBarReserve),
+                child: SafeArea(
+                  top: true,
+                  bottom: false,
+                  child: MediaQuery(
+                    data: media.copyWith(
+                      padding: media.padding.copyWith(bottom: media.padding.bottom + _bottomBarReserve),
+                    ),
+                    child: navShell,
                   ),
-                  child: navShell,
                 ),
               ),
               Positioned(
@@ -77,6 +81,7 @@ class NavigationPage extends StatelessWidget {
                   child: FBottomNavigationBar(
                     index: navShell.currentIndex,
                     onChange: _select,
+                    safeAreaBottom: true,
                     style: const FBottomNavigationBarStyleDelta.delta(
                       decoration: DecorationDelta.value(BoxDecoration()),
                     ),
@@ -157,7 +162,10 @@ class _Sidebar extends ConsumerWidget {
                   'Lego Tracker',
                   style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
                 ),
-                Text('Rebuild your collection', style: theme.typography.body.xs.copyWith(color: colors.mutedForeground)),
+                Text(
+                  'Rebuild your collection',
+                  style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+                ),
               ],
             ),
           ),

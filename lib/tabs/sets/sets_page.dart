@@ -21,19 +21,6 @@ class SetsPage extends HookConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(
-          title: 'Sets',
-          subtitle: setsAsync.value == null ? null : '${setsAsync.value!.length} sets in your collection',
-          actions: [
-            FButton(
-              variant: FButtonVariant.outline,
-              mainAxisSize: MainAxisSize.min,
-              prefix: const Icon(FLucideIcons.scanSearch),
-              onPress: () => context.go('/scanner'),
-              child: const Text('Identify part'),
-            ),
-          ],
-        ),
         Expanded(
           child: switch (setsAsync) {
             AsyncData(value: final sets) when sets.isEmpty => EmptyState(
@@ -49,6 +36,7 @@ class SetsPage extends HookConsumerWidget {
             ),
             AsyncData(value: final sets) => _SetsContent(
               sets: sets,
+              subtitle: '${sets.length} sets in your collection',
               query: query.value,
               onQueryChanged: (value) => query.value = value,
               filter: filter.value,
@@ -70,6 +58,7 @@ class SetsPage extends HookConsumerWidget {
 class _SetsContent extends StatelessWidget {
   const _SetsContent({
     required this.sets,
+    required this.subtitle,
     required this.query,
     required this.onQueryChanged,
     required this.filter,
@@ -77,6 +66,7 @@ class _SetsContent extends StatelessWidget {
   });
 
   final List<LegoSet> sets;
+  final String subtitle;
   final String query;
   final ValueChanged<String> onQueryChanged;
   final LegoSetStatus? filter;
@@ -97,6 +87,21 @@ class _SetsContent extends StatelessWidget {
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
+        SliverToBoxAdapter(
+          child: PageHeader(
+            title: 'Sets',
+            subtitle: subtitle,
+            actions: [
+              FButton(
+                variant: FButtonVariant.outline,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FLucideIcons.scanSearch),
+                onPress: () => context.go('/scanner'),
+                child: const Text('Identify part'),
+              ),
+            ],
+          ),
+        ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
           sliver: SliverToBoxAdapter(

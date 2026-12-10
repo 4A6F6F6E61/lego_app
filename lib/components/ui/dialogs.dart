@@ -49,7 +49,11 @@ Future<T?> showAppDialog<T>({
       size: size,
       title: title,
       builder: (context, close) => dialogWindowChrome(
-        DialogHandle(windowed: true, close: (result) => close(result as T?), child: Builder(builder: builder)),
+        DialogHandle(
+          windowed: true,
+          close: (result) => close(result as T?),
+          child: Builder(builder: builder),
+        ),
       ),
     );
   }
@@ -58,14 +62,24 @@ Future<T?> showAppDialog<T>({
     context: context,
     useRootNavigator: true,
     barrierDismissible: barrierDismissible,
-    builder: (dialogContext, style, animation) => DialogHandle(
+    builder: (dialogContext, _, animation) => DialogHandle(
       windowed: false,
       close: (result) => Navigator.of(dialogContext).pop(result as T?),
-      child: FDialog(
-        style: style,
-        animation: animation,
-        constraints: BoxConstraints(minWidth: 280, maxWidth: size.width),
-        builder: (context, _) => builder(context),
+      child: SafeArea(
+        child: FDialog(
+          style: FDialogStyleDelta.delta(
+            decoration: DecorationDelta.value(
+              BoxDecoration(
+                color: context.theme.colors.background,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: context.theme.colors.border),
+              ),
+            ),
+          ),
+          animation: animation,
+          constraints: BoxConstraints(minWidth: 280, maxWidth: size.width),
+          builder: (context, _) => builder(context),
+        ),
       ),
     ),
   );
@@ -166,7 +180,10 @@ class AppDialog extends StatelessWidget {
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (icon != null) ...[IconBadge(icon: icon!, color: iconColor ?? colors.primary, size: 40), const SizedBox(width: 12)],
+        if (icon != null) ...[
+          IconBadge(icon: icon!, color: iconColor ?? colors.primary, size: 40),
+          const SizedBox(width: 12),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,23 +224,21 @@ class AppDialog extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         header,
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (windowed) Expanded(child: content) else Flexible(child: content),
         if (actions.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
-            children: actions,
-          ),
+          const SizedBox(height: 14),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: actions),
         ],
       ],
     );
 
-    final padded = Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 18), child: column);
+    final padded = Padding(padding: const EdgeInsets.all(16), child: column);
     if (!windowed) return padded;
-    return ColoredBox(color: colors.background, child: SafeArea(child: padded));
+    return ColoredBox(
+      color: colors.background,
+      child: SafeArea(child: padded),
+    );
   }
 }
 

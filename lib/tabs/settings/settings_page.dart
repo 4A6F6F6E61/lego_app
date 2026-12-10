@@ -26,11 +26,11 @@ class SettingsPage extends HookConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PageHeader(title: 'Settings', subtitle: 'Profile, integrations and appearance'),
         Expanded(
           child: ListView(
             padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
             children: [
+              const PageHeader(title: 'Settings', subtitle: 'Profile, integrations and appearance'),
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),
@@ -69,7 +69,14 @@ class SettingsPage extends HookConsumerWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.icon, required this.color, required this.title, this.subtitle, this.trailing, required this.child});
+  const _Section({
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    required this.child,
+  });
 
   final IconData icon;
   final Color color;

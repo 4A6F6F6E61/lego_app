@@ -32,14 +32,16 @@ class PartDetailDialog extends ConsumerWidget {
     final theme = context.theme;
     final colors = theme.colors;
     final part =
-        ref.watch(setPartsNotifierProvider(setId).select((parts) => parts.value?.where((p) => p.id == partId).firstOrNull)) ??
+        ref.watch(
+          setPartsNotifierProvider(setId).select((parts) => parts.value?.where((p) => p.id == partId).firstOrNull),
+        ) ??
         initial;
     final notifier = ref.read(setPartsNotifierProvider(setId).notifier);
     final legoColor = ref.watch(colorsProvider.select((c) => c.value?[part.colorId]));
     final fraction = part.quantityNeeded == 0 ? 0.0 : part.quantityFound / part.quantityNeeded;
 
     Widget row(String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
           Text(label, style: theme.typography.body.sm.copyWith(color: colors.mutedForeground)),
@@ -63,7 +65,7 @@ class PartDetailDialog extends ConsumerWidget {
                   : () => openImageViewer(context, imageUrl: part.imgUrl!, title: part.displayName),
               builder: (context, variants, _) => Stack(
                 children: [
-                  ItemImage(url: part.imgUrl, size: 150, padding: 12, radius: 16),
+                  ItemImage(url: part.imgUrl, size: 136, padding: 10, radius: 16),
                   if (part.imgUrl != null)
                     Positioned(
                       right: 6,
@@ -74,7 +76,7 @@ class PartDetailDialog extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           row(
             'Color',
             Row(
@@ -104,7 +106,7 @@ class PartDetailDialog extends ConsumerWidget {
             textAlign: TextAlign.end,
             style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           const FDivider(),
           const SizedBox(height: 6),
           FSwitch(
@@ -113,14 +115,14 @@ class PartDetailDialog extends ConsumerWidget {
             value: part.isLost,
             onChange: (value) => notifier.toggleLost(part.id, value),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           FSwitch(
             label: const Text('Spare part'),
             description: const Text('Spares are extras and don\'t count towards completion.'),
             value: part.isSpare,
             onChange: (value) => notifier.toggleSpare(part.id, value),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,

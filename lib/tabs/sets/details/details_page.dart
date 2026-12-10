@@ -94,10 +94,9 @@ class _SetDetails extends HookConsumerWidget {
 
     final allParts = partsAsync.value ?? const <SetPart>[];
     final progress = useMemoized(() => SetProgress.fromParts(allParts), [allParts]);
-    final counts = useMemoized(
-      () => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length},
-      [allParts],
-    );
+    final counts = useMemoized(() => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length}, [
+      allParts,
+    ]);
     final visible = useMemoized(() {
       final q = query.value.trim().toLowerCase();
       final filtered = allParts.where((part) {
@@ -210,17 +209,30 @@ class _SetDetails extends HookConsumerWidget {
     final content = LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 1100) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          return Column(
             children: [
-              SizedBox(
-                width: 360,
-                child: ListView(padding: EdgeInsets.fromLTRB(20, 8, 0, pageBottomPadding(context)), children: [overview]),
-              ),
+              topBar,
               Expanded(
-                child: CustomScrollView(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  slivers: [SliverToBoxAdapter(child: toolbar), ...partSlivers],
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 360,
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(20, 8, 0, pageBottomPadding(context)),
+                        children: [overview],
+                      ),
+                    ),
+                    Expanded(
+                      child: CustomScrollView(
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          SliverToBoxAdapter(child: toolbar),
+                          ...partSlivers,
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -229,7 +241,11 @@ class _SetDetails extends HookConsumerWidget {
         return CustomScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
-            SliverPadding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 0), sliver: SliverToBoxAdapter(child: overview)),
+            SliverToBoxAdapter(child: topBar),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              sliver: SliverToBoxAdapter(child: overview),
+            ),
             SliverToBoxAdapter(child: toolbar),
             ...partSlivers,
           ],
@@ -242,10 +258,7 @@ class _SetDetails extends HookConsumerWidget {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): searchFocus.requestFocus,
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): searchFocus.requestFocus,
       },
-      child: Focus(
-        autofocus: true,
-        child: Column(children: [topBar, Expanded(child: content)]),
-      ),
+      child: Focus(autofocus: true, child: content),
     );
   }
 }
@@ -319,7 +332,7 @@ class _SetOverview extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
@@ -329,7 +342,7 @@ class _SetOverview extends ConsumerWidget {
               ),
               Text(
                 '${progress.percent}%',
-                style: theme.typography.display.xl.copyWith(fontWeight: FontWeight.w800, color: progressColor),
+                style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w800, color: progressColor),
               ),
             ],
           ),

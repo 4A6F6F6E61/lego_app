@@ -32,29 +32,14 @@ class ScannerPage extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PageHeader(title: 'Identify', subtitle: 'Find out which of your sets a loose piece belongs to'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SegmentedControl<_Mode>(
-                value: mode.value,
-                onChange: (value) => mode.value = value,
-                segments: const [
-                  Segment(value: _Mode.photo, label: 'Photo', icon: FLucideIcons.camera),
-                  Segment(value: _Mode.lookup, label: 'Part number or name', icon: FLucideIcons.search),
-                ],
-              ),
-            ),
-          ),
-        ),
         Expanded(
           // Both modes stay alive so switching back and forth keeps the current photo / search.
           child: IndexedStack(
             index: mode.value.index,
-            children: const [_PhotoMode(), _LookupMode()],
+            children: [
+              _PhotoMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
+              _LookupMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
+            ],
           ),
         ),
       ],
@@ -67,7 +52,10 @@ class ScannerPage extends HookWidget {
 // ---------------------------------------------------------------------------------------------------------------------
 
 class _PhotoMode extends HookConsumerWidget {
-  const _PhotoMode();
+  const _PhotoMode({required this.mode, required this.onModeChanged});
+
+  final _Mode mode;
+  final ValueChanged<_Mode> onModeChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -87,7 +75,8 @@ class _PhotoMode extends HookConsumerWidget {
         final result = await brickognizeApi.predict(imageBytes: bytes, filename: name);
         prediction.value = result;
         if (result.items.isEmpty) {
-          error.value = 'No LEGO piece recognized. Try a sharper photo of a single piece on a plain, contrasting background.';
+          error.value =
+              'No LEGO piece recognized. Try a sharper photo of a single piece on a plain, contrasting background.';
         }
       } catch (e) {
         error.value = 'Identification failed: $e';
@@ -134,6 +123,8 @@ class _PhotoMode extends HookConsumerWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
+        const PageHeader(title: 'Identify', subtitle: 'Find out which of your sets a loose piece belongs to'),
+        _ScannerModePicker(mode: mode, onChanged: onModeChanged),
         if (image.value == null)
           Surface(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -278,7 +269,8 @@ class _CandidateCard extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         Pill(label: '${(item.score * 100).toInt()}% match', color: scoreColor),
-                        if (item.category?.isNotEmpty ?? false) Pill(label: item.category!, color: colors.mutedForeground),
+                        if (item.category?.isNotEmpty ?? false)
+                          Pill(label: item.category!, color: colors.mutedForeground),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -337,7 +329,10 @@ class _CandidateCard extends StatelessWidget {
 // ---------------------------------------------------------------------------------------------------------------------
 
 class _LookupMode extends HookWidget {
-  const _LookupMode();
+  const _LookupMode({required this.mode, required this.onModeChanged});
+
+  final _Mode mode;
+  final ValueChanged<_Mode> onModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +348,8 @@ class _LookupMode extends HookWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
+        const PageHeader(title: 'Identify', subtitle: 'Find out which of your sets a loose piece belongs to'),
+        _ScannerModePicker(mode: mode, onChanged: onModeChanged),
         FTextField(
           autofocus: true,
           hint: 'e.g. 3001, 3023b or "plate 1 x 2"',
@@ -376,6 +373,32 @@ class _LookupMode extends HookWidget {
       ],
     );
   }
+}
+
+class _ScannerModePicker extends StatelessWidget {
+  const _ScannerModePicker({required this.mode, required this.onChanged});
+
+  final _Mode mode;
+  final ValueChanged<_Mode> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SegmentedControl<_Mode>(
+          value: mode,
+          onChange: onChanged,
+          segments: const [
+            Segment(value: _Mode.photo, label: 'Photo', icon: FLucideIcons.camera),
+            Segment(value: _Mode.lookup, label: 'Part number or name', icon: FLucideIcons.search),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -437,12 +460,12 @@ class _MatchList extends StatelessWidget {
     final theme = context.theme;
 
     // Sets that still need the piece come first, then (with a photo) sets using the detected color.
-    int rank(PartSetMatch m) =>
-        (m.isFullyFound ? 2 : 0) + (m.parts.any(_matchesColor) ? 0 : 1);
-    final sorted = List.of(matches)..sort((a, b) {
-      final byRank = rank(a).compareTo(rank(b));
-      return byRank != 0 ? byRank : a.set.status.sortRank.compareTo(b.set.status.sortRank);
-    });
+    int rank(PartSetMatch m) => (m.isFullyFound ? 2 : 0) + (m.parts.any(_matchesColor) ? 0 : 1);
+    final sorted = List.of(matches)
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank != 0 ? byRank : a.set.status.sortRank.compareTo(b.set.status.sortRank);
+      });
     final stillNeeded = matches.where((m) => !m.isFullyFound).length;
 
     return Column(
@@ -487,10 +510,11 @@ class _MatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final set = match.set;
-    final parts = List.of(match.parts)..sort((a, b) {
-      final byColor = (isColorMatch(a) ? 0 : 1).compareTo(isColorMatch(b) ? 0 : 1);
-      return byColor != 0 ? byColor : a.colorId.compareTo(b.colorId);
-    });
+    final parts = List.of(match.parts)
+      ..sort((a, b) {
+        final byColor = (isColorMatch(a) ? 0 : 1).compareTo(isColorMatch(b) ? 0 : 1);
+        return byColor != 0 ? byColor : a.colorId.compareTo(b.colorId);
+      });
     final highlighted = parts.any(isColorMatch);
 
     return Surface(
@@ -607,7 +631,12 @@ class _PartRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          QuantityStepper(compact: true, value: part.quantityFound, max: part.quantityNeeded, onChanged: onQuantityChanged),
+          QuantityStepper(
+            compact: true,
+            value: part.quantityFound,
+            max: part.quantityNeeded,
+            onChanged: onQuantityChanged,
+          ),
         ],
       ),
     );
