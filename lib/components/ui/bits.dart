@@ -83,7 +83,14 @@ class ColorDot extends StatelessWidget {
 
 /// A product image (set or part) on a white tile, so transparent renders look right in dark mode too.
 class ItemImage extends StatelessWidget {
-  const ItemImage({super.key, required this.url, this.size, this.padding = 6, this.radius = 10, this.fit = BoxFit.contain});
+  const ItemImage({
+    super.key,
+    required this.url,
+    this.size,
+    this.padding = 6,
+    this.radius = 10,
+    this.fit = BoxFit.contain,
+  });
 
   final String? url;
   final double? size;
@@ -227,12 +234,11 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
-/// Header of a top-level page: large title, subtitle and actions, kept consistent across tabs.
+/// A compact, single-row page app bar. Place it outside the page's scrollable content to keep it visible.
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.actions = const [], this.leading});
+  const PageHeader({super.key, required this.title, this.actions = const [], this.leading});
 
   final String title;
-  final String? subtitle;
   final List<Widget> actions;
   final Widget? leading;
 
@@ -240,36 +246,17 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 8)],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.display.xl2.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.6,
-                    color: theme.colors.foreground,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground),
-                  ),
-                ],
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: theme.colors.foreground),
             ),
           ),
           for (final action in actions) ...[const SizedBox(width: 8), action],
@@ -277,6 +264,19 @@ class PageHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Supporting page copy that belongs to the scrollable content rather than the fixed app bar.
+class PageDescription extends StatelessWidget {
+  const PageDescription(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+    child: Text(text, style: context.theme.typography.body.sm.copyWith(color: context.theme.colors.mutedForeground)),
+  );
 }
 
 /// Lays out [children] in a responsive grid with equal-height rows (without requiring a fixed aspect ratio).
@@ -390,7 +390,10 @@ class UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Text(initials, style: TextStyle(fontSize: size * 0.38, fontWeight: FontWeight.w600));
+    final fallback = Text(
+      initials,
+      style: TextStyle(fontSize: size * 0.38, fontWeight: FontWeight.w600),
+    );
     if (url == null || url!.isEmpty) return FAvatar.raw(size: size, child: fallback);
     return FAvatar(
       image: CachedNetworkImageProvider(proxiedImageUrl(url!)),

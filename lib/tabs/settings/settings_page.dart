@@ -26,11 +26,12 @@ class SettingsPage extends HookConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const PageHeader(title: 'Settings'),
         Expanded(
           child: ListView(
             padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
             children: [
-              const PageHeader(title: 'Settings', subtitle: 'Profile, integrations and appearance'),
+              const PageDescription('Profile, integrations and appearance'),
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),

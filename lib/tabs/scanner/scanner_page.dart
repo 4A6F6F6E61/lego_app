@@ -32,6 +32,7 @@ class ScannerPage extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const PageHeader(title: 'Identify'),
         Expanded(
           // Both modes stay alive so switching back and forth keeps the current photo / search.
           child: IndexedStack(
@@ -123,7 +124,7 @@ class _PhotoMode extends HookConsumerWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
-        const PageHeader(title: 'Identify', subtitle: 'Find out which of your sets a loose piece belongs to'),
+        const PageDescription('Find out which of your sets a loose piece belongs to.'),
         _ScannerModePicker(mode: mode, onChanged: onModeChanged),
         if (image.value == null)
           Surface(
@@ -348,7 +349,7 @@ class _LookupMode extends HookWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
-        const PageHeader(title: 'Identify', subtitle: 'Find out which of your sets a loose piece belongs to'),
+        const PageDescription('Find out which of your sets a loose piece belongs to.'),
         _ScannerModePicker(mode: mode, onChanged: onModeChanged),
         FTextField(
           autofocus: true,

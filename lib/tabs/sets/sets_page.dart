@@ -21,6 +21,18 @@ class SetsPage extends HookConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        PageHeader(
+          title: 'Sets',
+          actions: [
+            FButton(
+              variant: FButtonVariant.outline,
+              mainAxisSize: MainAxisSize.min,
+              prefix: const Icon(FLucideIcons.scanSearch),
+              onPress: () => context.go('/scanner'),
+              child: const Text('Identify part'),
+            ),
+          ],
+        ),
         Expanded(
           child: switch (setsAsync) {
             AsyncData(value: final sets) when sets.isEmpty => EmptyState(
@@ -87,21 +99,7 @@ class _SetsContent extends StatelessWidget {
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
-        SliverToBoxAdapter(
-          child: PageHeader(
-            title: 'Sets',
-            subtitle: subtitle,
-            actions: [
-              FButton(
-                variant: FButtonVariant.outline,
-                mainAxisSize: MainAxisSize.min,
-                prefix: const Icon(FLucideIcons.scanSearch),
-                onPress: () => context.go('/scanner'),
-                child: const Text('Identify part'),
-              ),
-            ],
-          ),
-        ),
+        SliverToBoxAdapter(child: PageDescription(subtitle)),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
           sliver: SliverToBoxAdapter(

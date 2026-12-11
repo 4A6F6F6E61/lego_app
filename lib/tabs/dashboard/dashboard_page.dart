@@ -16,16 +16,15 @@ class DashboardPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final setsAsync = ref.watch(setsStreamProvider);
+    final greeting = _greeting(ref.watch(accountProvider)?.name);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const PageHeader(title: 'Dashboard'),
         Expanded(
           child: switch (setsAsync) {
-            AsyncData(value: final sets) => _DashboardContent(
-              sets: sets,
-              greeting: _greeting(ref.watch(accountProvider)?.name),
-            ),
+            AsyncData(value: final sets) => _DashboardContent(sets: sets, greeting: greeting),
             AsyncError(:final error) => ErrorView(
               error: error,
               title: 'Could not load your collection',
@@ -42,7 +41,7 @@ class DashboardPage extends ConsumerWidget {
     final hour = DateTime.now().hour;
     final part = hour < 12 ? 'morning' : (hour < 18 ? 'afternoon' : 'evening');
     final firstName = name?.split(' ').first;
-    return 'Good $part${firstName == null ? '' : ', $firstName'} — here is how your rebuilds are going.';
+    return 'Good $part${firstName == null ? '' : ', $firstName'}. Here is how your rebuilds are going.';
   }
 }
 
@@ -66,7 +65,7 @@ class _DashboardContent extends ConsumerWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
       children: [
-        PageHeader(title: 'Dashboard', subtitle: greeting),
+        PageDescription(greeting),
         _OverviewCard(
           builtSets: count[LegoSetStatus.built]!,
           totalSets: sets.length,

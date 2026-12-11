@@ -110,7 +110,7 @@ class _SetDetails extends HookConsumerWidget {
     }, [allParts, query.value, filter.value, sortOption, colorsById]);
 
     final topBar = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 14, 16, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
       child: Row(
         children: [
           FButton.icon(
@@ -125,7 +125,7 @@ class _SetDetails extends HookConsumerWidget {
               set.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.typography.display.lg.copyWith(fontWeight: FontWeight.w700, color: theme.colors.foreground),
+              style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: theme.colors.foreground),
             ),
           ),
           const SizedBox(width: 8),
@@ -238,16 +238,22 @@ class _SetDetails extends HookConsumerWidget {
             ],
           );
         }
-        return CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverToBoxAdapter(child: topBar),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              sliver: SliverToBoxAdapter(child: overview),
+        return Column(
+          children: [
+            topBar,
+            Expanded(
+              child: CustomScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                    sliver: SliverToBoxAdapter(child: overview),
+                  ),
+                  SliverToBoxAdapter(child: toolbar),
+                  ...partSlivers,
+                ],
+              ),
             ),
-            SliverToBoxAdapter(child: toolbar),
-            ...partSlivers,
           ],
         );
       },
