@@ -11,10 +11,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 Future<void> showPartDetails(BuildContext context, SetPart part) {
   FocusScope.of(context).unfocus();
-  return showAppDialog<void>(
+  return showAppSheet<void>(
     context: context,
     title: part.displayName,
     size: const Size(440, 640),
+    maxHeightRatio: 0.9,
     builder: (_) => PartDetailDialog(setId: part.setId, partId: part.id, initial: part),
   );
 }
