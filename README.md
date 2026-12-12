@@ -16,6 +16,38 @@ A cross-platform LEGO set rebuilding and inventory tracking application. Built w
 - **Cross-Platform & Desktop Native:** Responsive layouts from phones to wide desktop windows. On desktop, dialogs open as native windows using Flutter's new multi-window API (see below).
 - **Cloud Sync:** Real-time database and user authentication powered by Supabase.
 
+## Screenshots
+
+### Dashboard
+
+The Dashboard displays quick information like current collection status, quick actions and sets which you are currently building.
+
+![Dashboard](screenshots/dashboard.png)
+
+### Sets
+
+The Sets page lists all sets you currently own, and lets you filter between "all", "building", "backlog", and "built".
+
+![Sets](screenshots/sets.png)
+
+### Set
+
+The set page shows basic information about the selected set, gives you quick access to functions like downloading and viewing instructions, and lists all the pieces in a set so you can check them off one by one. 
+
+![Set](screenshots/set.png)
+
+### Identify
+
+The identify lets you take an image of a piece. The app then uses the Brickognize api to figure out which piece it is and which of your sets contain it.
+
+![Set](screenshots/identify.png)
+
+### Settings
+
+The Settings let you set your own api keys, sync your collection, change the theme, and edit your user account. 
+
+![Settings](screenshots/settings.png)
+
 ## Tech Stack & Architecture
 
 - **Framework:** [Flutter](https://flutter.dev) (Linux, macOS, Windows, Android, iOS, Web)
@@ -51,13 +83,7 @@ For future developers and AI agents, here is a high-level overview of how the ap
 - **Identify**: Brickognize photo recognition and manual part number/name lookup across the collection.
 - **Settings**: Account, API keys, Rebrickable linking & sync, theme (system/light/dark) and default part sorting.
 
-### Shared profiles
-Display name, username and profile picture are shared by all apps on the Super backend: they live in `public.profiles` and the public `avatars` storage bucket, created by the migration in `Super/supabase/migrations/`. The app's own data stays in the `lego_app` schema; the repository reads profiles with `supabase.schema('public')`. If the backend has no profiles yet, the app falls back to the email address. `test/profiles_local_supabase_test.dart` checks the whole flow against a local Super stack (see the comment at the top of the file).
-
-### Dialogs
-Show dialogs with `showAppDialog` / `showAppSheet` / `confirmAction` (`lib/components/ui/dialogs.dart`) and close them with `closeDialog(context, result)`, never `Navigator.pop`: the same content is shown as a native window on desktop, a blurred overlay elsewhere and a bottom sheet on phones.
-
-## 💻 Running the App
+## Running the App
 
 1. Ensure you have the Flutter SDK (via [FVM](https://fvm.app/) recommended; the project uses the `main` channel, see `.fvmrc`).
 2. Configure Supabase environment variables if building from scratch (the app currently initializes with a public key in `main.dart`).
@@ -72,7 +98,7 @@ Flutter's multi-window API is still experimental and only available on the `main
 flutter config --enable-windowing
 ```
 
-With the flag on, Linux and Windows builds create their windows from Dart: the main window (1280×800, minimum 380×520) and a separate, modal native window for each dialog. Without the flag, and on Android, iOS, web and macOS, the app runs as a normal single-window app and dialogs are in-app overlays, so mobile builds are unaffected. macOS is not enabled yet because its runner shows the storyboard window immediately; it needs the headless-engine runner setup from Flutter's `examples/multiple_windows` first. The API may change with any Flutter update; everything that touches it lives in `lib/platform/windowing.dart`.
+With the flag on, Linux and Windows builds create their windows from Dart: the main window and a separate, modal native window for each dialog. Without the flag, and on Android, iOS, web and macOS, the app runs as a normal single-window app and dialogs are in-app overlays, so mobile builds are unaffected. macOS is not enabled yet because its runner shows the storyboard window immediately; it needs the headless-engine runner setup from Flutter's `examples/multiple_windows` first. The API may change with any Flutter update; everything that touches it lives in `lib/platform/windowing.dart`.
 
 ## Android releases and Obtainium
 
