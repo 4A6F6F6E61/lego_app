@@ -35,7 +35,8 @@ class NavigationPage extends StatelessWidget {
 
   final StatefulNavigationShell navShell;
 
-  void _select(int index) => navShell.goBranch(index, initialLocation: index == navShell.currentIndex);
+  void _select(int index) =>
+      navShell.goBranch(index, initialLocation: index == navShell.currentIndex);
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +67,9 @@ class NavigationPage extends StatelessWidget {
                   bottom: false,
                   child: MediaQuery(
                     data: media.copyWith(
-                      padding: media.padding.copyWith(bottom: media.padding.bottom + _bottomBarReserve),
+                      padding: media.padding.copyWith(
+                        bottom: media.padding.bottom + _bottomBarReserve,
+                      ),
                     ),
                     child: navShell,
                   ),
@@ -75,7 +78,7 @@ class NavigationPage extends StatelessWidget {
               Positioned(
                 left: _gap,
                 right: _gap,
-                bottom: media.padding.bottom + _gap,
+                bottom: media.padding.bottom,
                 child: _FloatingPanel(
                   radius: 24,
                   child: MediaQuery.removePadding(
@@ -90,7 +93,10 @@ class NavigationPage extends StatelessWidget {
                       ),
                       children: [
                         for (final destination in _destinations)
-                          FBottomNavigationBarItem(icon: Icon(destination.icon), label: Text(destination.label)),
+                          FBottomNavigationBarItem(
+                            icon: Icon(destination.icon),
+                            label: Text(destination.label),
+                          ),
                       ],
                     ),
                   ),
@@ -147,7 +153,9 @@ class _Sidebar extends ConsumerWidget {
         footerPadding: EdgeInsetsGeometryDelta.value(EdgeInsets.fromLTRB(8, 8, 8, 10)),
         groupStyle: FSidebarGroupStyleDelta.delta(
           itemStyle: FSidebarItemStyleDelta.delta(
-            padding: EdgeInsetsGeometryDelta.value(EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+            padding: EdgeInsetsGeometryDelta.value(
+              EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
             borderRadius: BorderRadius.all(Radius.circular(10)),
             iconSpacing: 12,
           ),
@@ -164,7 +172,10 @@ class _Sidebar extends ConsumerWidget {
               children: [
                 Text(
                   'Lego Tracker',
-                  style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
+                  style: theme.typography.body.md.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.foreground,
+                  ),
                 ),
                 Text(
                   'Rebuild your collection',
@@ -206,16 +217,17 @@ class _AccountMenu extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final avatar = UserAvatar(initials: account.initials, url: account.avatarUrl, size: 32);
 
-    FItem themeItem(ThemeMode mode, IconData icon, String label, FPopoverController controller) => FItem(
-      prefix: Icon(icon),
-      title: Text(label),
-      selected: themeMode == mode,
-      suffix: themeMode == mode ? const Icon(FLucideIcons.check) : null,
-      onPress: () {
-        ref.read(themeModeProvider.notifier).set(mode);
-        controller.hide();
-      },
-    );
+    FItem themeItem(ThemeMode mode, IconData icon, String label, FPopoverController controller) =>
+        FItem(
+          prefix: Icon(icon),
+          title: Text(label),
+          selected: themeMode == mode,
+          suffix: themeMode == mode ? const Icon(FLucideIcons.check) : null,
+          onPress: () {
+            ref.read(themeModeProvider.notifier).set(mode);
+            controller.hide();
+          },
+        );
 
     return FPopoverMenu(
       // Opens upwards from the bottom of the sidebar.
@@ -288,7 +300,10 @@ class _AccountMenu extends ConsumerWidget {
                       account.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: colors.foreground),
+                      style: theme.typography.body.sm.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colors.foreground,
+                      ),
                     ),
                     if (account.username != null)
                       Text(
