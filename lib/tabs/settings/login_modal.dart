@@ -4,7 +4,10 @@ import 'package:forui/forui.dart';
 import 'package:lego_app/components/ui/ui.dart';
 
 /// Asks for Rebrickable credentials and resolves to the user token returned by [login] (null when cancelled).
-Future<String?> showRebrickableLogin(BuildContext context, {required Future<String> Function(String, String) login}) {
+Future<String?> showRebrickableLogin(
+  BuildContext context, {
+  required Future<String> Function(String, String) login,
+}) {
   return showAppDialog<String>(
     context: context,
     title: 'Rebrickable login',
@@ -45,7 +48,6 @@ class LoginModal extends HookWidget {
 
     return AppDialog(
       title: 'Rebrickable login',
-      subtitle: 'Links your account to sync your sets.',
       icon: FLucideIcons.link,
       body: AutofillGroup(
         child: Column(
@@ -68,7 +70,9 @@ class LoginModal extends HookWidget {
             const SizedBox(height: 12),
             Text(
               'Your password is only sent to Rebrickable to create an access token; it is not stored.',
-              style: context.theme.typography.body.xs.copyWith(color: context.theme.colors.mutedForeground),
+              style: context.theme.typography.body.xs.copyWith(
+                color: context.theme.colors.mutedForeground,
+              ),
             ),
             if (error.value != null) ...[
               const SizedBox(height: 12),
@@ -91,7 +95,9 @@ class LoginModal extends HookWidget {
         FButton(
           mainAxisSize: MainAxisSize.min,
           onPress: loading.value ? null : submit,
-          prefix: loading.value ? const FCircularProgress(size: FCircularProgressSizeVariant.sm) : null,
+          prefix: loading.value
+              ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+              : null,
           child: const Text('Sign in'),
         ),
       ],

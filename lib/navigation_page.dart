@@ -35,8 +35,7 @@ class NavigationPage extends StatelessWidget {
 
   final StatefulNavigationShell navShell;
 
-  void _select(int index) =>
-      navShell.goBranch(index, initialLocation: index == navShell.currentIndex);
+  void _select(int index) => navShell.goBranch(index, initialLocation: index == navShell.currentIndex);
 
   @override
   Widget build(BuildContext context) {
@@ -62,17 +61,11 @@ class NavigationPage extends StatelessWidget {
           return Stack(
             children: [
               Positioned.fill(
-                child: SafeArea(
-                  top: true,
-                  bottom: false,
-                  child: MediaQuery(
-                    data: media.copyWith(
-                      padding: media.padding.copyWith(
-                        bottom: media.padding.bottom + _bottomBarReserve,
-                      ),
-                    ),
-                    child: navShell,
+                child: MediaQuery(
+                  data: media.copyWith(
+                    padding: media.padding.copyWith(bottom: media.padding.bottom + _bottomBarReserve),
                   ),
+                  child: navShell,
                 ),
               ),
               Positioned(
@@ -84,21 +77,7 @@ class NavigationPage extends StatelessWidget {
                   child: MediaQuery.removePadding(
                     context: context,
                     removeBottom: true,
-                    child: FBottomNavigationBar(
-                      index: navShell.currentIndex,
-                      onChange: _select,
-                      safeAreaBottom: true,
-                      style: const FBottomNavigationBarStyleDelta.delta(
-                        decoration: DecorationDelta.value(BoxDecoration()),
-                      ),
-                      children: [
-                        for (final destination in _destinations)
-                          FBottomNavigationBarItem(
-                            icon: Icon(destination.icon),
-                            label: Text(destination.label),
-                          ),
-                      ],
-                    ),
+                    child: _MobileNavigationBar(index: navShell.currentIndex, onChange: _select),
                   ),
                 ),
               ),
@@ -106,6 +85,57 @@ class NavigationPage extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _MobileNavigationBar extends StatelessWidget {
+  const _MobileNavigationBar({required this.index, required this.onChange});
+
+  final int index;
+  final ValueChanged<int> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.theme.colors;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final itemWidth = constraints.maxWidth / _destinations.length;
+        final selectedColor = colors.secondary;
+
+        return Stack(
+          children: [
+            AnimatedPositioned(
+              left: itemWidth * index + 4,
+              top: 4,
+              bottom: 4,
+              width: itemWidth - 8,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOutCubic,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: selectedColor,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: colors.border),
+                ),
+              ),
+            ),
+            FBottomNavigationBar(
+              index: index,
+              onChange: onChange,
+              safeAreaBottom: true,
+              style: const FBottomNavigationBarStyleDelta.delta(
+                decoration: DecorationDelta.value(BoxDecoration()),
+                padding: EdgeInsetsGeometryDelta.value(EdgeInsets.symmetric(vertical: 6)),
+              ),
+              children: [
+                for (final destination in _destinations)
+                  FBottomNavigationBarItem(icon: Icon(destination.icon), label: Text(destination.label)),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -153,9 +183,7 @@ class _Sidebar extends ConsumerWidget {
         footerPadding: EdgeInsetsGeometryDelta.value(EdgeInsets.fromLTRB(8, 8, 8, 10)),
         groupStyle: FSidebarGroupStyleDelta.delta(
           itemStyle: FSidebarItemStyleDelta.delta(
-            padding: EdgeInsetsGeometryDelta.value(
-              EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
+            padding: EdgeInsetsGeometryDelta.value(EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
             borderRadius: BorderRadius.all(Radius.circular(10)),
             iconSpacing: 12,
           ),
@@ -172,10 +200,7 @@ class _Sidebar extends ConsumerWidget {
               children: [
                 Text(
                   'Lego Tracker',
-                  style: theme.typography.body.md.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.foreground,
-                  ),
+                  style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
                 ),
                 Text(
                   'Rebuild your collection',
@@ -217,17 +242,16 @@ class _AccountMenu extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final avatar = UserAvatar(initials: account.initials, url: account.avatarUrl, size: 32);
 
-    FItem themeItem(ThemeMode mode, IconData icon, String label, FPopoverController controller) =>
-        FItem(
-          prefix: Icon(icon),
-          title: Text(label),
-          selected: themeMode == mode,
-          suffix: themeMode == mode ? const Icon(FLucideIcons.check) : null,
-          onPress: () {
-            ref.read(themeModeProvider.notifier).set(mode);
-            controller.hide();
-          },
-        );
+    FItem themeItem(ThemeMode mode, IconData icon, String label, FPopoverController controller) => FItem(
+      prefix: Icon(icon),
+      title: Text(label),
+      selected: themeMode == mode,
+      suffix: themeMode == mode ? const Icon(FLucideIcons.check) : null,
+      onPress: () {
+        ref.read(themeModeProvider.notifier).set(mode);
+        controller.hide();
+      },
+    );
 
     return FPopoverMenu(
       // Opens upwards from the bottom of the sidebar.
@@ -300,10 +324,7 @@ class _AccountMenu extends ConsumerWidget {
                       account.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.typography.body.sm.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.foreground,
-                      ),
+                      style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: colors.foreground),
                     ),
                     if (account.username != null)
                       Text(

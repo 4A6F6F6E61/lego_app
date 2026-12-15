@@ -19,7 +19,12 @@ Future<void> openInstructions(BuildContext context, WidgetRef ref, LegoSet set) 
   final key = await ref.read(bricksetApiKeyProvider.future);
   if (!context.mounted) return;
   if (key == null || key.isEmpty) {
-    showAppToast(context, 'Brickset API key missing', description: 'Add it in Settings to load instructions.', error: true);
+    showAppToast(
+      context,
+      'Brickset API key missing',
+      description: 'Add it in Settings to load instructions.',
+      error: true,
+    );
     return;
   }
 
@@ -39,10 +44,11 @@ Future<void> openInstructions(BuildContext context, WidgetRef ref, LegoSet set) 
     }
 
     if (!context.mounted) return;
-    await showAppDialog<void>(
+    await showAppSheet<void>(
       context: context,
       title: 'Instructions · ${set.setNum}',
       size: Size(460, 180.0 + 86 * instructions.length.clamp(1, 5)),
+      maxHeightRatio: 0.9,
       builder: (_) => InstructionsDialog(set: set, instructions: instructions),
     );
   } catch (e) {
@@ -109,7 +115,10 @@ class InstructionsDialog extends HookWidget {
             isCancelled: () => disposed.value,
             onProgress: (progress, received, total) {
               if (!disposed.value) {
-                active.value = {...active.value, instruction.url: (progress: progress, received: received, total: total)};
+                active.value = {
+                  ...active.value,
+                  instruction.url: (progress: progress, received: received, total: total),
+                };
               }
             },
           );

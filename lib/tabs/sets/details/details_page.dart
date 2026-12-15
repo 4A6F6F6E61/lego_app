@@ -49,15 +49,35 @@ class DetailsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (ref.watch(setStreamProvider(setId))) {
       AsyncData(value: final set?) => _SetDetails(set: set),
-      AsyncData() => const _Missing(),
-      AsyncError(:final error) => ErrorView(
-        error: error,
-        title: 'Could not load this set',
-        onRetry: () => ref.invalidate(setStreamProvider(setId)),
+      AsyncData() => const _DetailsFrame(title: 'Set not found', child: _Missing()),
+      AsyncError(:final error) => _DetailsFrame(
+        title: 'Set details',
+        child: ErrorView(
+          error: error,
+          title: 'Could not load this set',
+          onRetry: () => ref.invalidate(setStreamProvider(setId)),
+        ),
       ),
-      _ => const LoadingView(),
+      _ => const _DetailsFrame(title: 'Set details', child: LoadingView()),
     };
   }
+}
+
+class _DetailsFrame extends StatelessWidget {
+  const _DetailsFrame({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FScaffold(
+    header: FHeader.nested(
+      title: Text(title),
+      titleAlignment: AlignmentDirectional.centerStart,
+      prefixes: [FHeaderAction.back(onPress: () => context.go('/sets'), semanticsLabel: 'Back to sets')],
+    ),
+    child: child,
+  );
 }
 
 class _Missing extends StatelessWidget {
@@ -68,11 +88,6 @@ class _Missing extends StatelessWidget {
     icon: FLucideIcons.searchX,
     title: 'Set not found',
     message: 'It may have been removed from your collection.',
-    action: FButton(
-      mainAxisSize: MainAxisSize.min,
-      onPress: () => context.go('/sets'),
-      child: const Text('Back to sets'),
-    ),
   );
 }
 
@@ -83,7 +98,6 @@ class _SetDetails extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = context.theme;
     final partsAsync = ref.watch(setPartsNotifierProvider(set.id));
     final sortOption = ref.watch(partSortProvider);
     final colorsById = ref.watch(colorsProvider).value ?? const <int, LegoColor>{};
@@ -94,10 +108,9 @@ class _SetDetails extends HookConsumerWidget {
 
     final allParts = partsAsync.value ?? const <SetPart>[];
     final progress = useMemoized(() => SetProgress.fromParts(allParts), [allParts]);
-    final counts = useMemoized(
-      () => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length},
-      [allParts],
-    );
+    final counts = useMemoized(() => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length}, [
+      allParts,
+    ]);
     final visible = useMemoized(() {
       final q = query.value.trim().toLowerCase();
       final filtered = allParts.where((part) {
@@ -109,56 +122,6 @@ class _SetDetails extends HookConsumerWidget {
       }).toList();
       return sortParts(filtered, sortOption);
     }, [allParts, query.value, filter.value, sortOption, colorsById]);
-
-    final topBar = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
-      child: Row(
-        children: [
-          FButton.icon(
-            variant: FButtonVariant.ghost,
-            semanticsLabel: 'Back to sets',
-            onPress: () => context.go('/sets'),
-            child: const Icon(FLucideIcons.chevronLeft),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              set.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.typography.body.lg.copyWith(
-                fontWeight: FontWeight.w700,
-                color: theme.colors.foreground,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Icon-only on phones so the set name keeps its room.
-          if (MediaQuery.sizeOf(context).width < 600)
-            FButton.icon(
-              variant: FButtonVariant.outline,
-              semanticsLabel: 'Instructions',
-              onPress: () => openInstructions(context, ref, set),
-              child: const Icon(FLucideIcons.bookOpen),
-            )
-          else
-            FButton(
-              variant: FButtonVariant.outline,
-              mainAxisSize: MainAxisSize.min,
-              prefix: const Icon(FLucideIcons.bookOpen),
-              onPress: () => openInstructions(context, ref, set),
-              child: const Text('Instructions'),
-            ),
-          const SizedBox(width: 8),
-          FButton.icon(
-            variant: FButtonVariant.outline,
-            semanticsLabel: 'Set actions',
-            onPress: () => showSetActions(context, ref, set),
-            child: const Icon(FLucideIcons.ellipsis),
-          ),
-        ],
-      ),
-    );
 
     final overview = _SetOverview(set: set, progress: progress, partsLoaded: partsAsync.hasValue);
 
@@ -182,18 +145,13 @@ class _SetDetails extends HookConsumerWidget {
             onRetry: () => ref.invalidate(setPartsNotifierProvider(set.id)),
           ),
         ),
-        _ when !partsAsync.hasValue => const SliverFillRemaining(
-          hasScrollBody: false,
-          child: LoadingView(),
-        ),
+        _ when !partsAsync.hasValue => const SliverFillRemaining(hasScrollBody: false, child: LoadingView()),
         _ when visible.isEmpty => SliverFillRemaining(
           hasScrollBody: false,
           child: EmptyState(
             icon: allParts.isEmpty ? FLucideIcons.package : FLucideIcons.searchX,
             title: allParts.isEmpty ? 'No parts synced for this set' : 'No parts match',
-            message: allParts.isEmpty
-                ? 'Sync your collection in Settings to import the inventory.'
-                : null,
+            message: allParts.isEmpty ? 'Sync your collection in Settings to import the inventory.' : null,
           ),
         ),
         _ => SliverPadding(
@@ -218,62 +176,68 @@ class _SetDetails extends HookConsumerWidget {
     final content = LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 1100) {
-          return Column(
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              topBar,
+              SizedBox(
+                width: 360,
+                child: ListView(
+                  padding: .only(bottom: pageBottomPadding(context)),
+                  children: [overview],
+                ),
+              ),
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 360,
-                      child: ListView(
-                        padding: .only(bottom: pageBottomPadding(context)),
-                        children: [overview],
-                      ),
-                    ),
-                    Expanded(
-                      child: CustomScrollView(
-                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        slivers: [
-                          SliverToBoxAdapter(child: toolbar),
-                          ...partSlivers,
-                        ],
-                      ),
-                    ),
+                child: CustomScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  slivers: [
+                    SliverToBoxAdapter(child: toolbar),
+                    ...partSlivers,
                   ],
                 ),
               ),
             ],
           );
         }
-        return Column(
-          children: [
-            topBar,
-            Expanded(
-              child: CustomScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    sliver: SliverToBoxAdapter(child: overview),
-                  ),
-                  SliverToBoxAdapter(child: toolbar),
-                  ...partSlivers,
-                ],
-              ),
+        return CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              sliver: SliverToBoxAdapter(child: overview),
             ),
+            SliverToBoxAdapter(child: toolbar),
+            ...partSlivers,
           ],
         );
       },
     );
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): searchFocus.requestFocus,
-        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): searchFocus.requestFocus,
-      },
-      child: Focus(autofocus: true, child: content),
+    return FScaffold(
+      header: FHeader.nested(
+        title: Text(set.name),
+        titleAlignment: AlignmentDirectional.centerStart,
+        prefixes: [FHeaderAction.back(onPress: () => context.go('/sets'), semanticsLabel: 'Back to sets')],
+        suffixes: [
+          FHeaderAction(
+            icon: const Icon(FLucideIcons.bookOpen),
+            semanticsLabel: 'Instructions',
+            onPress: () => openInstructions(context, ref, set),
+          ),
+          FHeaderAction(
+            icon: const Icon(FLucideIcons.ellipsis),
+            semanticsLabel: 'Set actions',
+            onPress: () => showSetActions(context, ref, set),
+          ),
+        ],
+      ),
+      childPad: false,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true): searchFocus.requestFocus,
+          const SingleActivator(LogicalKeyboardKey.keyF, meta: true): searchFocus.requestFocus,
+        },
+        child: Focus(autofocus: true, child: content),
+      ),
     );
   }
 }
@@ -302,13 +266,8 @@ class _SetOverview extends ConsumerWidget {
                 semanticsLabel: 'Enlarge set image',
                 onPress: set.imgUrl == null
                     ? null
-                    : () => openImageViewer(
-                        context,
-                        imageUrl: set.imgUrl!,
-                        title: '${set.setNum} · ${set.name}',
-                      ),
-                builder: (context, _, _) =>
-                    ItemImage(url: set.imgUrl, size: 104, padding: 8, radius: 14),
+                    : () => openImageViewer(context, imageUrl: set.imgUrl!, title: '${set.setNum} · ${set.name}'),
+                builder: (context, _, _) => ItemImage(url: set.imgUrl, size: 104, padding: 8, radius: 14),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -319,10 +278,7 @@ class _SetOverview extends ConsumerWidget {
                       set.name,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.typography.body.lg.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.foreground,
-                      ),
+                      style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -330,8 +286,7 @@ class _SetOverview extends ConsumerWidget {
                       runSpacing: 6,
                       children: [
                         Pill(label: '#${set.setNum}', color: colors.primary),
-                        if (set.year != null)
-                          Pill(label: '${set.year}', color: colors.mutedForeground),
+                        if (set.year != null) Pill(label: '${set.year}', color: colors.mutedForeground),
                       ],
                     ),
                   ],
@@ -340,10 +295,7 @@ class _SetOverview extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          Text(
-            'Build status',
-            style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
-          ),
+          Text('Build status', style: theme.typography.body.xs.copyWith(color: colors.mutedForeground)),
           const SizedBox(height: 6),
           SegmentedControl<LegoSetStatus>(
             value: set.status,
@@ -355,10 +307,7 @@ class _SetOverview extends ConsumerWidget {
               }
             },
             // Labels only: the side column on wide screens is too narrow for icons as well.
-            segments: [
-              for (final status in LegoSetStatus.values)
-                Segment(value: status, label: status.label),
-            ],
+            segments: [for (final status in LegoSetStatus.values) Segment(value: status, label: status.label)],
           ),
           const SizedBox(height: 18),
           Row(
@@ -366,18 +315,13 @@ class _SetOverview extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  partsLoaded
-                      ? '${progress.totalFound} of ${progress.totalNeeded} pieces found'
-                      : 'Loading parts…',
+                  partsLoaded ? '${progress.totalFound} of ${progress.totalNeeded} pieces found' : 'Loading parts…',
                   style: theme.typography.body.sm.copyWith(color: colors.mutedForeground),
                 ),
               ),
               Text(
                 '${progress.percent}%',
-                style: theme.typography.body.lg.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: progressColor,
-                ),
+                style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w800, color: progressColor),
               ),
             ],
           ),
@@ -435,12 +379,8 @@ class _PartsToolbar extends StatelessWidget {
                 hint: 'Search name, part number or color',
                 control: FTextFieldControl.managed(onChange: (value) => onQueryChanged(value.text)),
                 clearable: (value) => value.text.isNotEmpty,
-                prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
-                  context,
-                  style,
-                  variants,
-                  const Icon(FLucideIcons.search),
-                ),
+                prefixBuilder: (context, style, variants) =>
+                    FTextField.prefixIconBuilder(context, style, variants, const Icon(FLucideIcons.search)),
               );
               final sortControl = SegmentedControl<PartSortOption>(
                 semanticsLabel: 'Sort parts by',
@@ -473,8 +413,7 @@ class _PartsToolbar extends StatelessWidget {
             value: filter,
             onChange: onFilterChanged,
             segments: [
-              for (final f in _PartFilter.values)
-                Segment(value: f, label: f.label, icon: f.icon, count: counts[f]),
+              for (final f in _PartFilter.values) Segment(value: f, label: f.label, icon: f.icon, count: counts[f]),
             ],
           ),
         ],

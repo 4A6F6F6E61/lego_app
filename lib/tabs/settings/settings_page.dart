@@ -69,6 +69,7 @@ class _Section extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.title,
+    this.subtitle,
     this.trailing,
     required this.child,
   });
@@ -76,6 +77,7 @@ class _Section extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
+  final String? subtitle;
   final Widget? trailing;
   final Widget child;
 
@@ -84,7 +86,7 @@ class _Section extends StatelessWidget {
     final theme = context.theme;
 
     return Surface(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -93,15 +95,20 @@ class _Section extends StatelessWidget {
               IconBadge(icon: icon, color: color),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  title,
-                  style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600)),
+                    if (subtitle != null)
+                      Text(subtitle!, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
+                  ],
                 ),
               ),
               ?trailing,
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           child,
         ],
       ),
@@ -111,9 +118,10 @@ class _Section extends StatelessWidget {
 
 /// A secret text field that saves on submit or via its button and stays in sync with the stored value.
 class _ApiKeyField extends HookWidget {
-  const _ApiKeyField({required this.label, required this.value, required this.onSave});
+  const _ApiKeyField({required this.label, this.successMessage, required this.value, required this.onSave});
 
   final String label;
+  final String? successMessage;
   final String? value;
   final Future<void> Function(String value) onSave;
 
@@ -126,10 +134,11 @@ class _ApiKeyField extends HookWidget {
     }, [value]);
     useListenable(controller);
     final dirty = controller.text.trim() != (value ?? '');
+    final hasValue = (value ?? '').isNotEmpty;
 
     Future<void> save() async {
       await onSave(controller.text.trim());
-      if (context.mounted) showAppToast(context, '$label saved');
+      if (context.mounted) showAppToast(context, successMessage ?? '$label saved');
     }
 
     return Row(
@@ -138,17 +147,29 @@ class _ApiKeyField extends HookWidget {
         Expanded(
           child: FTextField.password(
             label: Text(label),
+            hint: 'Paste your API key',
             control: FTextFieldControl.managed(controller: controller),
             textInputAction: TextInputAction.done,
             autofillHints: const [],
             onSubmit: (_) => save(),
+            prefixBuilder: (context, style, _, variants) =>
+                FTextField.prefixIconBuilder(context, style, variants, const Icon(FLucideIcons.keyRound)),
           ),
         ),
         const SizedBox(width: 8),
-        FButton.icon(
+        FButton(
+          size: FButtonSizeVariant.sm,
+          mainAxisSize: MainAxisSize.min,
           variant: dirty ? FButtonVariant.primary : FButtonVariant.outline,
           onPress: dirty ? save : null,
-          child: const Icon(FLucideIcons.check),
+          prefix: Icon(dirty ? FLucideIcons.save : FLucideIcons.check),
+          child: Text(
+            dirty
+                ? 'Save'
+                : hasValue
+                ? 'Saved'
+                : 'Not set',
+          ),
         ),
       ],
     );
@@ -172,8 +193,7 @@ class _RebrickableSection extends HookConsumerWidget {
       }
       final newToken = await showRebrickableLogin(
         context,
-        login: (username, password) =>
-            userApi.tokenCreate(apiKey: apiKey, username: username, password: password),
+        login: (username, password) => userApi.tokenCreate(apiKey: apiKey, username: username, password: password),
       );
       if (newToken != null) {
         await ref.read(userTokenProvider.notifier).set(newToken);
@@ -190,8 +210,7 @@ class _RebrickableSection extends HookConsumerWidget {
         ref.invalidate(setsProgressProvider);
         if (context.mounted) showAppToast(context, 'Collection synchronized');
       } catch (e) {
-        if (context.mounted)
-          showAppToast(context, 'Synchronization failed', description: '$e', error: true);
+        if (context.mounted) showAppToast(context, 'Synchronization failed', description: '$e', error: true);
       } finally {
         if (context.mounted) syncing.value = false;
       }
@@ -201,6 +220,7 @@ class _RebrickableSection extends HookConsumerWidget {
       icon: FLucideIcons.refreshCw,
       color: context.theme.colors.primary,
       title: 'Rebrickable',
+      subtitle: 'Imports sets and inventories from Rebrickable',
       trailing: Pill(
         label: linked ? 'Linked' : 'Not linked',
         color: linked ? AppPalette.success : context.theme.colors.mutedForeground,
@@ -210,7 +230,8 @@ class _RebrickableSection extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _ApiKeyField(
-            label: 'Rebrickable API key',
+            label: 'API key',
+            successMessage: 'Rebrickable API key saved',
             value: apiKey,
             onSave: (value) => ref.read(rebrickableApiKeyProvider.notifier).set(value),
           ),
@@ -242,8 +263,7 @@ class _RebrickableSection extends HookConsumerWidget {
                       ? null
                       : () async {
                           await ref.read(userTokenProvider.notifier).clear();
-                          if (context.mounted)
-                            showAppToast(context, 'Rebrickable account unlinked');
+                          if (context.mounted) showAppToast(context, 'Rebrickable account unlinked');
                         },
                   child: const Text('Unlink account'),
                 ),
@@ -265,8 +285,10 @@ class _BricksetSection extends ConsumerWidget {
       icon: FLucideIcons.bookOpen,
       color: AppPalette.warning,
       title: 'Brickset',
+      subtitle: 'Downloads building instruction PDFs',
       child: _ApiKeyField(
-        label: 'Brickset API key',
+        label: 'API key',
+        successMessage: 'Brickset API key saved',
         value: ref.watch(bricksetApiKeyProvider).value,
         onSave: (value) => ref.read(bricksetApiKeyProvider.notifier).set(value),
       ),
@@ -282,10 +304,7 @@ class _AppearanceSection extends ConsumerWidget {
     final theme = context.theme;
     Widget label(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        text,
-        style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground),
-      ),
+      child: Text(text, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
     );
 
     return _Section(
@@ -333,10 +352,7 @@ class _AboutSection extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Text(
-            label,
-            style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground),
-          ),
+          Text(label, style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground)),
           const Spacer(),
           Text(value, style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600)),
         ],

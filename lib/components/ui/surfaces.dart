@@ -4,8 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lego_app/theme/app_theme.dart';
 
-/// A very soft wash of color behind the whole app. Translucent surfaces on top of it pick up a faint tint, which
-/// gives the UI depth without the color being noticeable on its own.
+/// A subtle, blurred wash of color behind the whole app.
 class AppBackdrop extends StatelessWidget {
   const AppBackdrop({super.key, required this.child});
 
@@ -14,7 +13,7 @@ class AppBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.theme.colors;
-    final strength = colors.brightness == Brightness.dark ? 0.07 : 0.06;
+    final strength = colors.brightness == Brightness.dark ? 0.028 : 0.022;
 
     // Full-size radial gradients (not clipped circles) with an eased falloff, so no edges are visible.
     Widget glow(Alignment center, Color color, double radius) => DecoratedBox(
@@ -39,12 +38,15 @@ class AppBackdrop extends StatelessWidget {
         children: [
           IgnorePointer(
             child: RepaintBoundary(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  glow(const Alignment(-0.9, -1.0), colors.primary, 1.1),
-                  glow(const Alignment(1.0, 1.0), AppPalette.legoRed, 0.9),
-                ],
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 72, sigmaY: 72),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    glow(const Alignment(-0.9, -1.0), colors.primary, 1.25),
+                    glow(const Alignment(1.0, 1.0), AppPalette.legoRed, 1.05),
+                  ],
+                ),
               ),
             ),
           ),
@@ -165,9 +167,8 @@ class Surface extends StatelessWidget {
       onPress: onPress,
       onLongPress: onLongPress,
       semanticsLabel: semanticsLabel,
-      builder: (context, variants, _) => box(
-        hovered: variants.contains(FTappableVariant.hovered) || variants.contains(FTappableVariant.focused),
-      ),
+      builder: (context, variants, _) =>
+          box(hovered: variants.contains(FTappableVariant.hovered) || variants.contains(FTappableVariant.focused)),
     );
   }
 }
