@@ -18,22 +18,17 @@ class DashboardPage extends ConsumerWidget {
     final setsAsync = ref.watch(setsStreamProvider);
     final greeting = _greeting(ref.watch(accountProvider)?.name);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PageHeader(title: 'Dashboard'),
-        Expanded(
-          child: switch (setsAsync) {
-            AsyncData(value: final sets) => _DashboardContent(sets: sets, greeting: greeting),
-            AsyncError(:final error) => ErrorView(
-              error: error,
-              title: 'Could not load your collection',
-              onRetry: () => ref.invalidate(setsStreamProvider),
-            ),
-            _ => const LoadingView(),
-          },
+    return FScaffold(
+      header: FHeader(title: const Text('Dashboard')),
+      child: switch (setsAsync) {
+        AsyncData(value: final sets) => _DashboardContent(sets: sets, greeting: greeting),
+        AsyncError(:final error) => ErrorView(
+          error: error,
+          title: 'Could not load your collection',
+          onRetry: () => ref.invalidate(setsStreamProvider),
         ),
-      ],
+        _ => const LoadingView(),
+      },
     );
   }
 
@@ -54,7 +49,10 @@ class _DashboardContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(setsProgressProvider).value ?? const <String, SetProgress>{};
-    final count = {for (final status in LegoSetStatus.values) status: sets.where((s) => s.status == status).length};
+    final count = {
+      for (final status in LegoSetStatus.values)
+        status: sets.where((s) => s.status == status).length,
+    };
     final building = sets.where((s) => s.status == LegoSetStatus.currentlyBuilding).toList()
       ..sort((a, b) => (progress[b.id]?.fraction ?? 0).compareTo(progress[a.id]?.fraction ?? 0));
 
@@ -63,7 +61,7 @@ class _DashboardContent extends ConsumerWidget {
     final lostLots = progress.values.fold(0, (sum, p) => sum + p.lostLots);
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
+      padding: .only(bottom: pageBottomPadding(context)),
       children: [
         PageDescription(greeting),
         _OverviewCard(
@@ -76,7 +74,12 @@ class _DashboardContent extends ConsumerWidget {
         ResponsiveWrap(
           minItemWidth: 160,
           children: [
-            _StatTile(label: 'Total sets', value: sets.length, icon: FLucideIcons.boxes, color: AppPalette.info),
+            _StatTile(
+              label: 'Total sets',
+              value: sets.length,
+              icon: FLucideIcons.boxes,
+              color: AppPalette.info,
+            ),
             _StatTile(
               label: 'Building',
               value: count[LegoSetStatus.currentlyBuilding]!,
@@ -89,7 +92,12 @@ class _DashboardContent extends ConsumerWidget {
               icon: FLucideIcons.circleCheck,
               color: AppPalette.success,
             ),
-            _StatTile(label: 'Lost lots', value: lostLots, icon: FLucideIcons.circleAlert, color: AppPalette.lost),
+            _StatTile(
+              label: 'Lost lots',
+              value: lostLots,
+              icon: FLucideIcons.circleAlert,
+              color: AppPalette.lost,
+            ),
           ],
         ),
         const SizedBox(height: 28),
@@ -146,7 +154,8 @@ class _DashboardContent extends ConsumerWidget {
             child: EmptyState(
               icon: FLucideIcons.hammer,
               title: 'No active builds',
-              message: 'Open a set from your backlog and set its status to "Building" to see it here.',
+              message:
+                  'Open a set from your backlog and set its status to "Building" to see it here.',
               action: FButton(
                 variant: FButtonVariant.outline,
                 mainAxisSize: MainAxisSize.min,
@@ -162,7 +171,8 @@ class _DashboardContent extends ConsumerWidget {
               scrollDirection: Axis.horizontal,
               itemCount: building.length,
               separatorBuilder: (_, _) => const SizedBox(width: 14),
-              itemBuilder: (context, index) => SizedBox(width: 280, child: SetCard(set: building[index])),
+              itemBuilder: (context, index) =>
+                  SizedBox(width: 280, child: SetCard(set: building[index])),
             ),
           ),
       ],
@@ -243,7 +253,12 @@ class _OverviewCard extends StatelessWidget {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.label, required this.value, required this.icon, required this.color});
+  const _StatTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
 
   final String label;
   final int value;
@@ -329,11 +344,19 @@ class _ActionTile extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: theme.colors.foreground),
+                  style: theme.typography.body.sm.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: theme.colors.foreground,
+                  ),
                 ),
                 SizedBox(
                   height: twoLines,
-                  child: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: subtitleStyle),
+                  child: Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: subtitleStyle,
+                  ),
                 ),
               ],
             ),

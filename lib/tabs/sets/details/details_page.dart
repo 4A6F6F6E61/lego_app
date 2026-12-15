@@ -94,9 +94,10 @@ class _SetDetails extends HookConsumerWidget {
 
     final allParts = partsAsync.value ?? const <SetPart>[];
     final progress = useMemoized(() => SetProgress.fromParts(allParts), [allParts]);
-    final counts = useMemoized(() => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length}, [
-      allParts,
-    ]);
+    final counts = useMemoized(
+      () => {for (final f in _PartFilter.values) f: allParts.where(f.matches).length},
+      [allParts],
+    );
     final visible = useMemoized(() {
       final q = query.value.trim().toLowerCase();
       final filtered = allParts.where((part) {
@@ -125,7 +126,10 @@ class _SetDetails extends HookConsumerWidget {
               set.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: theme.colors.foreground),
+              style: theme.typography.body.lg.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.colors.foreground,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -178,13 +182,18 @@ class _SetDetails extends HookConsumerWidget {
             onRetry: () => ref.invalidate(setPartsNotifierProvider(set.id)),
           ),
         ),
-        _ when !partsAsync.hasValue => const SliverFillRemaining(hasScrollBody: false, child: LoadingView()),
+        _ when !partsAsync.hasValue => const SliverFillRemaining(
+          hasScrollBody: false,
+          child: LoadingView(),
+        ),
         _ when visible.isEmpty => SliverFillRemaining(
           hasScrollBody: false,
           child: EmptyState(
             icon: allParts.isEmpty ? FLucideIcons.package : FLucideIcons.searchX,
             title: allParts.isEmpty ? 'No parts synced for this set' : 'No parts match',
-            message: allParts.isEmpty ? 'Sync your collection in Settings to import the inventory.' : null,
+            message: allParts.isEmpty
+                ? 'Sync your collection in Settings to import the inventory.'
+                : null,
           ),
         ),
         _ => SliverPadding(
@@ -203,7 +212,7 @@ class _SetDetails extends HookConsumerWidget {
           ),
         ),
       },
-      SliverPadding(padding: EdgeInsets.only(bottom: pageBottomPadding(context))),
+      SliverPadding(padding: .only(bottom: pageBottomPadding(context))),
     ];
 
     final content = LayoutBuilder(
@@ -219,7 +228,7 @@ class _SetDetails extends HookConsumerWidget {
                     SizedBox(
                       width: 360,
                       child: ListView(
-                        padding: EdgeInsets.fromLTRB(20, 8, 0, pageBottomPadding(context)),
+                        padding: .only(bottom: pageBottomPadding(context)),
                         children: [overview],
                       ),
                     ),
@@ -293,8 +302,13 @@ class _SetOverview extends ConsumerWidget {
                 semanticsLabel: 'Enlarge set image',
                 onPress: set.imgUrl == null
                     ? null
-                    : () => openImageViewer(context, imageUrl: set.imgUrl!, title: '${set.setNum} · ${set.name}'),
-                builder: (context, _, _) => ItemImage(url: set.imgUrl, size: 104, padding: 8, radius: 14),
+                    : () => openImageViewer(
+                        context,
+                        imageUrl: set.imgUrl!,
+                        title: '${set.setNum} · ${set.name}',
+                      ),
+                builder: (context, _, _) =>
+                    ItemImage(url: set.imgUrl, size: 104, padding: 8, radius: 14),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -305,7 +319,10 @@ class _SetOverview extends ConsumerWidget {
                       set.name,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
+                      style: theme.typography.body.lg.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.foreground,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -313,7 +330,8 @@ class _SetOverview extends ConsumerWidget {
                       runSpacing: 6,
                       children: [
                         Pill(label: '#${set.setNum}', color: colors.primary),
-                        if (set.year != null) Pill(label: '${set.year}', color: colors.mutedForeground),
+                        if (set.year != null)
+                          Pill(label: '${set.year}', color: colors.mutedForeground),
                       ],
                     ),
                   ],
@@ -322,7 +340,10 @@ class _SetOverview extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          Text('Build status', style: theme.typography.body.xs.copyWith(color: colors.mutedForeground)),
+          Text(
+            'Build status',
+            style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+          ),
           const SizedBox(height: 6),
           SegmentedControl<LegoSetStatus>(
             value: set.status,
@@ -334,7 +355,10 @@ class _SetOverview extends ConsumerWidget {
               }
             },
             // Labels only: the side column on wide screens is too narrow for icons as well.
-            segments: [for (final status in LegoSetStatus.values) Segment(value: status, label: status.label)],
+            segments: [
+              for (final status in LegoSetStatus.values)
+                Segment(value: status, label: status.label),
+            ],
           ),
           const SizedBox(height: 18),
           Row(
@@ -342,13 +366,18 @@ class _SetOverview extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  partsLoaded ? '${progress.totalFound} of ${progress.totalNeeded} pieces found' : 'Loading parts…',
+                  partsLoaded
+                      ? '${progress.totalFound} of ${progress.totalNeeded} pieces found'
+                      : 'Loading parts…',
                   style: theme.typography.body.sm.copyWith(color: colors.mutedForeground),
                 ),
               ),
               Text(
                 '${progress.percent}%',
-                style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w800, color: progressColor),
+                style: theme.typography.body.lg.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: progressColor,
+                ),
               ),
             ],
           ),
@@ -406,8 +435,12 @@ class _PartsToolbar extends StatelessWidget {
                 hint: 'Search name, part number or color',
                 control: FTextFieldControl.managed(onChange: (value) => onQueryChanged(value.text)),
                 clearable: (value) => value.text.isNotEmpty,
-                prefixBuilder: (context, style, variants) =>
-                    FTextField.prefixIconBuilder(context, style, variants, const Icon(FLucideIcons.search)),
+                prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
+                  context,
+                  style,
+                  variants,
+                  const Icon(FLucideIcons.search),
+                ),
               );
               final sortControl = SegmentedControl<PartSortOption>(
                 semanticsLabel: 'Sort parts by',
@@ -440,7 +473,8 @@ class _PartsToolbar extends StatelessWidget {
             value: filter,
             onChange: onFilterChanged,
             segments: [
-              for (final f in _PartFilter.values) Segment(value: f, label: f.label, icon: f.icon, count: counts[f]),
+              for (final f in _PartFilter.values)
+                Segment(value: f, label: f.label, icon: f.icon, count: counts[f]),
             ],
           ),
         ],

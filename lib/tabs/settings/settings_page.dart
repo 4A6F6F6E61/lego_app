@@ -23,48 +23,43 @@ class SettingsPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final packageInfo = useFuture(useMemoized(PackageInfo.fromPlatform));
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PageHeader(title: 'Settings'),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
-            children: [
-              const PageDescription('Profile, integrations and appearance'),
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const ProfileCard(),
-                      const SizedBox(height: 16),
-                      const _RebrickableSection(),
-                      const SizedBox(height: 16),
-                      const _BricksetSection(),
-                      const SizedBox(height: 16),
-                      const _AppearanceSection(),
-                      const SizedBox(height: 16),
-                      _AboutSection(version: packageInfo.data?.version),
-                      // Phones have no sidebar account menu, so sign out lives at the end of Settings there.
-                      if (!showsSidebar(context)) ...[
-                        const SizedBox(height: 16),
-                        FButton(
-                          variant: FButtonVariant.outline,
-                          prefix: const Icon(FLucideIcons.logOut),
-                          onPress: () => confirmAndSignOut(context),
-                          child: const Text('Sign out'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+    return FScaffold(
+      header: FHeader(title: const Text('Settings')),
+      child: ListView(
+        padding: .only(bottom: pageBottomPadding(context)),
+        children: [
+          const PageDescription('Profile, integrations and appearance'),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const ProfileCard(),
+                  const SizedBox(height: 16),
+                  const _RebrickableSection(),
+                  const SizedBox(height: 16),
+                  const _BricksetSection(),
+                  const SizedBox(height: 16),
+                  const _AppearanceSection(),
+                  const SizedBox(height: 16),
+                  _AboutSection(version: packageInfo.data?.version),
+                  // Phones have no sidebar account menu, so sign out lives at the end of Settings there.
+                  if (!showsSidebar(context)) ...[
+                    const SizedBox(height: 16),
+                    FButton(
+                      variant: FButtonVariant.outline,
+                      prefix: const Icon(FLucideIcons.logOut),
+                      onPress: () => confirmAndSignOut(context),
+                      child: const Text('Sign out'),
+                    ),
+                  ],
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -74,7 +69,6 @@ class _Section extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.title,
-    this.subtitle,
     this.trailing,
     required this.child,
   });
@@ -82,13 +76,13 @@ class _Section extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
-  final String? subtitle;
   final Widget? trailing;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
+
     return Surface(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -99,13 +93,9 @@ class _Section extends StatelessWidget {
               IconBadge(icon: icon, color: color),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600)),
-                    if (subtitle != null)
-                      Text(subtitle!, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
-                  ],
+                child: Text(
+                  title,
+                  style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               ?trailing,
@@ -155,11 +145,10 @@ class _ApiKeyField extends HookWidget {
           ),
         ),
         const SizedBox(width: 8),
-        FButton(
+        FButton.icon(
           variant: dirty ? FButtonVariant.primary : FButtonVariant.outline,
-          mainAxisSize: MainAxisSize.min,
           onPress: dirty ? save : null,
-          child: const Text('Save'),
+          child: const Icon(FLucideIcons.check),
         ),
       ],
     );
@@ -183,7 +172,8 @@ class _RebrickableSection extends HookConsumerWidget {
       }
       final newToken = await showRebrickableLogin(
         context,
-        login: (username, password) => userApi.tokenCreate(apiKey: apiKey, username: username, password: password),
+        login: (username, password) =>
+            userApi.tokenCreate(apiKey: apiKey, username: username, password: password),
       );
       if (newToken != null) {
         await ref.read(userTokenProvider.notifier).set(newToken);
@@ -200,7 +190,8 @@ class _RebrickableSection extends HookConsumerWidget {
         ref.invalidate(setsProgressProvider);
         if (context.mounted) showAppToast(context, 'Collection synchronized');
       } catch (e) {
-        if (context.mounted) showAppToast(context, 'Synchronization failed', description: '$e', error: true);
+        if (context.mounted)
+          showAppToast(context, 'Synchronization failed', description: '$e', error: true);
       } finally {
         if (context.mounted) syncing.value = false;
       }
@@ -210,7 +201,6 @@ class _RebrickableSection extends HookConsumerWidget {
       icon: FLucideIcons.refreshCw,
       color: context.theme.colors.primary,
       title: 'Rebrickable',
-      subtitle: 'Imports your sets and inventories, exports missing parts',
       trailing: Pill(
         label: linked ? 'Linked' : 'Not linked',
         color: linked ? AppPalette.success : context.theme.colors.mutedForeground,
@@ -252,7 +242,8 @@ class _RebrickableSection extends HookConsumerWidget {
                       ? null
                       : () async {
                           await ref.read(userTokenProvider.notifier).clear();
-                          if (context.mounted) showAppToast(context, 'Rebrickable account unlinked');
+                          if (context.mounted)
+                            showAppToast(context, 'Rebrickable account unlinked');
                         },
                   child: const Text('Unlink account'),
                 ),
@@ -274,7 +265,6 @@ class _BricksetSection extends ConsumerWidget {
       icon: FLucideIcons.bookOpen,
       color: AppPalette.warning,
       title: 'Brickset',
-      subtitle: 'Needed to download PDF building instructions',
       child: _ApiKeyField(
         label: 'Brickset API key',
         value: ref.watch(bricksetApiKeyProvider).value,
@@ -292,7 +282,10 @@ class _AppearanceSection extends ConsumerWidget {
     final theme = context.theme;
     Widget label(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(text, style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground)),
+      child: Text(
+        text,
+        style: theme.typography.body.xs.copyWith(color: theme.colors.mutedForeground),
+      ),
     );
 
     return _Section(
@@ -340,7 +333,10 @@ class _AboutSection extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Text(label, style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground)),
+          Text(
+            label,
+            style: theme.typography.body.sm.copyWith(color: theme.colors.mutedForeground),
+          ),
           const Spacer(),
           Text(value, style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600)),
         ],

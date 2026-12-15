@@ -18,51 +18,44 @@ class SetsPage extends HookConsumerWidget {
     final query = useState('');
     final filter = useState<LegoSetStatus?>(null); // null = all
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PageHeader(
-          title: 'Sets',
-          actions: [
-            FButton(
-              variant: FButtonVariant.outline,
-              mainAxisSize: MainAxisSize.min,
-              prefix: const Icon(FLucideIcons.scanSearch),
-              onPress: () => context.go('/scanner'),
-              child: const Text('Identify part'),
-            ),
-          ],
+    return FScaffold(
+      header: FHeader(
+        title: const Text('Sets'),
+        suffixes: [
+          FHeaderAction(
+            icon: const Icon(FLucideIcons.scanSearch),
+            onPress: () => context.go('/scanner'),
+          ),
+        ],
+      ),
+
+      child: switch (setsAsync) {
+        AsyncData(value: final sets) when sets.isEmpty => EmptyState(
+          icon: FLucideIcons.packageSearch,
+          title: 'No sets yet',
+          message: 'Connect Rebrickable in Settings and sync to import your collection.',
+          action: FButton(
+            mainAxisSize: MainAxisSize.min,
+            onPress: () => context.go('/settings'),
+            prefix: const Icon(FLucideIcons.refreshCw),
+            child: const Text('Go to sync'),
+          ),
         ),
-        Expanded(
-          child: switch (setsAsync) {
-            AsyncData(value: final sets) when sets.isEmpty => EmptyState(
-              icon: FLucideIcons.packageSearch,
-              title: 'No sets yet',
-              message: 'Connect Rebrickable in Settings and sync to import your collection.',
-              action: FButton(
-                mainAxisSize: MainAxisSize.min,
-                onPress: () => context.go('/settings'),
-                prefix: const Icon(FLucideIcons.refreshCw),
-                child: const Text('Go to sync'),
-              ),
-            ),
-            AsyncData(value: final sets) => _SetsContent(
-              sets: sets,
-              subtitle: '${sets.length} sets in your collection',
-              query: query.value,
-              onQueryChanged: (value) => query.value = value,
-              filter: filter.value,
-              onFilterChanged: (value) => filter.value = value,
-            ),
-            AsyncError(:final error) => ErrorView(
-              error: error,
-              title: 'Could not load your sets',
-              onRetry: () => ref.invalidate(setsStreamProvider),
-            ),
-            _ => const LoadingView(),
-          },
+        AsyncData(value: final sets) => _SetsContent(
+          sets: sets,
+          subtitle: '${sets.length} sets in your collection',
+          query: query.value,
+          onQueryChanged: (value) => query.value = value,
+          filter: filter.value,
+          onFilterChanged: (value) => filter.value = value,
         ),
-      ],
+        AsyncError(:final error) => ErrorView(
+          error: error,
+          title: 'Could not load your sets',
+          onRetry: () => ref.invalidate(setsStreamProvider),
+        ),
+        _ => const LoadingView(),
+      },
     );
   }
 }
@@ -89,9 +82,12 @@ class _SetsContent extends StatelessWidget {
     final q = query.trim().toLowerCase();
     final matching = q.isEmpty
         ? sets
-        : sets.where((s) => s.name.toLowerCase().contains(q) || s.setNum.toLowerCase().contains(q)).toList();
+        : sets
+              .where((s) => s.name.toLowerCase().contains(q) || s.setNum.toLowerCase().contains(q))
+              .toList();
     final byStatus = {
-      for (final status in LegoSetStatus.values) status: matching.where((s) => s.status == status).toList(),
+      for (final status in LegoSetStatus.values)
+        status: matching.where((s) => s.status == status).toList(),
     };
     const order = [LegoSetStatus.currentlyBuilding, LegoSetStatus.backlog, LegoSetStatus.built];
     final sections = filter == null ? order : [filter!];
@@ -100,34 +96,46 @@ class _SetsContent extends StatelessWidget {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverToBoxAdapter(child: PageDescription(subtitle)),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FTextField(
-                  hint: 'Search by name or set number',
-                  control: FTextFieldControl.managed(onChange: (value) => onQueryChanged(value.text)),
-                  clearable: (value) => value.text.isNotEmpty,
-                  prefixBuilder: (context, style, variants) =>
-                      FTextField.prefixIconBuilder(context, style, variants, const Icon(FLucideIcons.search)),
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FTextField(
+                hint: 'Search by name or set number',
+                control: FTextFieldControl.managed(onChange: (value) => onQueryChanged(value.text)),
+                clearable: (value) => value.text.isNotEmpty,
+                prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
+                  context,
+                  style,
+                  variants,
+                  const Icon(FLucideIcons.search),
                 ),
-                const SizedBox(height: 12),
-                SegmentedControl<LegoSetStatus?>(
-                  scrollable: MediaQuery.sizeOf(context).width < 700,
-                  value: filter,
-                  onChange: onFilterChanged,
-                  segments: [
-                    Segment(value: null, label: 'All', icon: FLucideIcons.layers, count: matching.length),
-                    for (final status in order)
-                      Segment(value: status, label: status.label, icon: status.icon, count: byStatus[status]!.length),
-                  ],
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              SegmentedControl<LegoSetStatus?>(
+                scrollable: MediaQuery.sizeOf(context).width < 700,
+                value: filter,
+                onChange: onFilterChanged,
+                segments: [
+                  Segment(
+                    value: null,
+                    label: 'All',
+                    icon: FLucideIcons.layers,
+                    count: matching.length,
+                  ),
+                  for (final status in order)
+                    Segment(
+                      value: status,
+                      label: status.label,
+                      icon: status.icon,
+                      count: byStatus[status]!.length,
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
+
         if (matching.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
@@ -138,13 +146,17 @@ class _SetsContent extends StatelessWidget {
             if (byStatus[status]!.isNotEmpty) ...[
               if (filter == null)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  padding: const .only(top: 16),
                   sliver: SliverToBoxAdapter(
-                    child: SectionTitle(title: status.label, count: byStatus[status]!.length, color: status.color),
+                    child: SectionTitle(
+                      title: status.label,
+                      count: byStatus[status]!.length,
+                      color: status.color,
+                    ),
                   ),
                 ),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(20, filter == null ? 0 : 12, 20, 8),
+                padding: .only(top: filter == null ? 0 : 12),
                 sliver: SliverGrid(
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 320,
@@ -159,7 +171,7 @@ class _SetsContent extends StatelessWidget {
                 ),
               ),
             ],
-        SliverPadding(padding: EdgeInsets.only(bottom: pageBottomPadding(context))),
+        SliverPadding(padding: .only(bottom: pageBottomPadding(context))),
       ],
     );
   }

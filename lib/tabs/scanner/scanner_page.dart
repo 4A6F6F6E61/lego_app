@@ -29,21 +29,15 @@ class ScannerPage extends HookWidget {
   Widget build(BuildContext context) {
     final mode = useState(_Mode.photo);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const PageHeader(title: 'Identify'),
-        Expanded(
-          // Both modes stay alive so switching back and forth keeps the current photo / search.
-          child: IndexedStack(
-            index: mode.value.index,
-            children: [
-              _PhotoMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
-              _LookupMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
-            ],
-          ),
-        ),
-      ],
+    return FScaffold(
+      header: const FHeader(title: Text('Identify')),
+      child: IndexedStack(
+        index: mode.value.index,
+        children: [
+          _PhotoMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
+          _LookupMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
+        ],
+      ),
     );
   }
 }
@@ -76,8 +70,7 @@ class _PhotoMode extends HookConsumerWidget {
         final result = await brickognizeApi.predict(imageBytes: bytes, filename: name);
         prediction.value = result;
         if (result.items.isEmpty) {
-          error.value =
-              'No LEGO piece recognized. Try a sharper photo of a single piece on a plain, contrasting background.';
+          error.value = 'No LEGO piece recognized. Try a sharper photo of a single piece on a plain, contrasting background.';
         }
       } catch (e) {
         error.value = 'Identification failed: $e';
@@ -88,7 +81,12 @@ class _PhotoMode extends HookConsumerWidget {
 
     Future<void> pick(ImageSource source) async {
       try {
-        final file = await picker.pickImage(source: source, maxWidth: 1200, maxHeight: 1200, imageQuality: 85);
+        final file = await picker.pickImage(
+          source: source,
+          maxWidth: 1200,
+          maxHeight: 1200,
+          imageQuality: 85,
+        );
         if (file == null) return;
         final bytes = await file.readAsBytes();
         image.value = (bytes: bytes, name: file.name.isEmpty ? 'piece.jpg' : file.name);
@@ -122,7 +120,7 @@ class _PhotoMode extends HookConsumerWidget {
     ];
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
+      padding: .only(bottom: pageBottomPadding(context)),
       children: [
         const PageDescription('Find out which of your sets a loose piece belongs to.'),
         _ScannerModePicker(mode: mode, onChanged: onModeChanged),
@@ -134,7 +132,12 @@ class _PhotoMode extends HookConsumerWidget {
               color: theme.colors.primary,
               title: 'Identify a piece with Brickognize',
               message: 'Photograph a single piece, centered on a plain background, to see which of your sets need it.',
-              action: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: pickButtons),
+              action: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: pickButtons,
+              ),
             ),
           )
         else
@@ -151,7 +154,10 @@ class _PhotoMode extends HookConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Your photo', style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600)),
+                      Text(
+                        'Your photo',
+                        style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
+                      ),
                       Text(
                         scanning.value
                             ? 'Identifying with Brickognize…'
@@ -159,7 +165,9 @@ class _PhotoMode extends HookConsumerWidget {
                             ? 'No match'
                             : '${items.length} candidates',
                         style: theme.typography.body.xs.copyWith(
-                          color: scanning.value ? theme.colors.primary : theme.colors.mutedForeground,
+                          color: scanning.value
+                              ? theme.colors.primary
+                              : theme.colors.mutedForeground,
                         ),
                       ),
                     ],
@@ -203,7 +211,9 @@ class _PhotoMode extends HookConsumerWidget {
                 itemCount: items.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) => FButton(
-                  variant: index == selected.value ? FButtonVariant.primary : FButtonVariant.outline,
+                  variant: index == selected.value
+                      ? FButtonVariant.primary
+                      : FButtonVariant.outline,
                   size: FButtonSizeVariant.sm,
                   mainAxisSize: MainAxisSize.min,
                   onPress: () => selected.value = index,
@@ -239,8 +249,11 @@ class _CandidateCard extends StatelessWidget {
         ? AppPalette.warning
         : colors.mutedForeground;
 
-    final bricklink = item.externalSites.where((s) => s.name.toLowerCase().contains('bricklink')).firstOrNull;
-    var bricklinkUrl = bricklink?.url ?? 'https://www.bricklink.com/v2/catalog/catalogitem.page?P=${item.id}';
+    final bricklink = item.externalSites
+        .where((s) => s.name.toLowerCase().contains('bricklink'))
+        .firstOrNull;
+    var bricklinkUrl =
+        bricklink?.url ?? 'https://www.bricklink.com/v2/catalog/catalogitem.page?P=${item.id}';
     if (detectedColor != null && detectedColor!.id.isNotEmpty) {
       bricklinkUrl = '${bricklinkUrl.split('#').first}#C=${detectedColor!.id}';
     }
@@ -281,7 +294,10 @@ class _CandidateCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600),
                     ),
-                    Text('Part ${item.id}', style: theme.typography.body.sm.copyWith(color: colors.mutedForeground)),
+                    Text(
+                      'Part ${item.id}',
+                      style: theme.typography.body.sm.copyWith(color: colors.mutedForeground),
+                    ),
                     if (detectedColor != null) ...[
                       const SizedBox(height: 6),
                       Text(
@@ -305,16 +321,22 @@ class _CandidateCard extends StatelessWidget {
                 size: FButtonSizeVariant.sm,
                 mainAxisSize: MainAxisSize.min,
                 prefix: const Icon(FLucideIcons.externalLink),
-                onPress: () => launchUrl(Uri.parse(bricklinkUrl), mode: LaunchMode.externalApplication),
-                child: Text(detectedColor == null ? 'BrickLink' : 'BrickLink (${detectedColor!.name})'),
+                onPress: () =>
+                    launchUrl(Uri.parse(bricklinkUrl), mode: LaunchMode.externalApplication),
+                child: Text(
+                  detectedColor == null ? 'BrickLink' : 'BrickLink (${detectedColor!.name})',
+                ),
               ),
-              for (final site in item.externalSites.where((s) => s != bricklink && s.url.isNotEmpty))
+              for (final site in item.externalSites.where(
+                (s) => s != bricklink && s.url.isNotEmpty,
+              ))
                 FButton(
                   variant: FButtonVariant.ghost,
                   size: FButtonSizeVariant.sm,
                   mainAxisSize: MainAxisSize.min,
                   prefix: const Icon(FLucideIcons.externalLink),
-                  onPress: () => launchUrl(Uri.parse(site.url), mode: LaunchMode.externalApplication),
+                  onPress: () =>
+                      launchUrl(Uri.parse(site.url), mode: LaunchMode.externalApplication),
                   child: Text(site.name),
                 ),
             ],
@@ -342,12 +364,15 @@ class _LookupMode extends HookWidget {
 
     // Debounce typing so every keystroke doesn't hit the database.
     useEffect(() {
-      final timer = Timer(const Duration(milliseconds: 350), () => query.value = input.value.trim());
+      final timer = Timer(
+        const Duration(milliseconds: 350),
+        () => query.value = input.value.trim(),
+      );
       return timer.cancel;
     }, [input.value]);
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, pageBottomPadding(context)),
+      padding: .only(bottom: pageBottomPadding(context)),
       children: [
         const PageDescription('Find out which of your sets a loose piece belongs to.'),
         _ScannerModePicker(mode: mode, onChanged: onModeChanged),
@@ -359,8 +384,12 @@ class _LookupMode extends HookWidget {
           ),
           control: FTextFieldControl.managed(onChange: (value) => input.value = value.text),
           clearable: (value) => value.text.isNotEmpty,
-          prefixBuilder: (context, style, variants) =>
-              FTextField.prefixIconBuilder(context, style, variants, const Icon(FLucideIcons.search)),
+          prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
+            context,
+            style,
+            variants,
+            const Icon(FLucideIcons.search),
+          ),
         ),
         const SizedBox(height: 20),
         if (query.value.length < 2)
@@ -431,7 +460,8 @@ class _Matches extends ConsumerWidget {
         colors: colors,
         detectedColor: detectedColor,
         showPartNames: !exact,
-        onQuantityChanged: (part, quantity) => ref.read(provider.notifier).setQuantityFound(part, quantity),
+        onQuantityChanged: (part, quantity) =>
+            ref.read(provider.notifier).setQuantityFound(part, quantity),
       ),
       AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(provider)),
       _ => const Padding(padding: EdgeInsets.all(32), child: LoadingView()),
@@ -543,7 +573,11 @@ class _MatchCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        Pill(label: set.status.label, icon: set.status.icon, color: set.status.color),
+                        Pill(
+                          label: set.status.label,
+                          icon: set.status.icon,
+                          color: set.status.color,
+                        ),
                         Pill(label: '#${set.setNum}', color: theme.colors.mutedForeground),
                       ],
                     ),
@@ -599,13 +633,20 @@ class _PartRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
       decoration: BoxDecoration(
-        color: isColorMatch ? AppPalette.success.withValues(alpha: 0.08) : colors.foreground.withValues(alpha: 0.03),
+        color: isColorMatch
+            ? AppPalette.success.withValues(alpha: 0.08)
+            : colors.foreground.withValues(alpha: 0.03),
         borderRadius: theme.style.borderRadius.md,
-        border: Border.all(color: isColorMatch ? AppPalette.success.withValues(alpha: 0.4) : colors.border),
+        border: Border.all(
+          color: isColorMatch ? AppPalette.success.withValues(alpha: 0.4) : colors.border,
+        ),
       ),
       child: Row(
         children: [
-          if (showName) ...[ItemImage(url: part.imgUrl, size: 40, padding: 3, radius: 8), const SizedBox(width: 10)],
+          if (showName) ...[
+            ItemImage(url: part.imgUrl, size: 40, padding: 3, radius: 8),
+            const SizedBox(width: 10),
+          ],
           if (color != null) ...[ColorDot(color: color!.color, size: 14), const SizedBox(width: 8)],
           Expanded(
             child: Column(

@@ -52,7 +52,11 @@ class Pill extends StatelessWidget {
           if (icon != null) ...[Icon(icon, size: 12, color: foreground), const SizedBox(width: 4)],
           Text(
             label,
-            style: typography.body.xs.copyWith(color: foreground, fontWeight: FontWeight.w600, height: 1.2),
+            style: typography.body.xs.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+            ),
           ),
         ],
       ),
@@ -101,7 +105,11 @@ class ItemImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.theme.colors;
-    final placeholder = Icon(FLucideIcons.toyBrick, size: (size ?? 48) * 0.4, color: const Color(0xFF9CA3AF));
+    final placeholder = Icon(
+      FLucideIcons.toyBrick,
+      size: (size ?? 48) * 0.4,
+      color: const Color(0xFF9CA3AF),
+    );
 
     return Container(
       width: size,
@@ -118,7 +126,8 @@ class ItemImage extends StatelessWidget {
               imageUrl: proxiedImageUrl(url!),
               fit: fit,
               fadeInDuration: const Duration(milliseconds: 150),
-              placeholder: (_, _) => const Center(child: FCircularProgress(size: FCircularProgressSizeVariant.sm)),
+              placeholder: (_, _) =>
+                  const Center(child: FCircularProgress(size: FCircularProgressSizeVariant.sm)),
               errorWidget: (_, _, _) => Center(child: placeholder),
             ),
     );
@@ -127,7 +136,14 @@ class ItemImage extends StatelessWidget {
 
 /// Centered icon + message, optionally with an action. Used for empty and error states.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, this.message, this.action, this.color});
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.action,
+    this.color,
+  });
 
   final IconData icon;
   final String title;
@@ -151,7 +167,10 @@ class EmptyState extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w600, color: theme.colors.foreground),
+                style: theme.typography.body.lg.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colors.foreground,
+                ),
               ),
               if (message != null) ...[
                 const SizedBox(height: 6),
@@ -174,11 +193,17 @@ class LoadingView extends StatelessWidget {
   const LoadingView({super.key});
 
   @override
-  Widget build(BuildContext context) => const Center(child: FCircularProgress(size: FCircularProgressSizeVariant.lg));
+  Widget build(BuildContext context) =>
+      const Center(child: FCircularProgress(size: FCircularProgressSizeVariant.lg));
 }
 
 class ErrorView extends StatelessWidget {
-  const ErrorView({super.key, required this.error, this.title = 'Something went wrong', this.onRetry});
+  const ErrorView({
+    super.key,
+    required this.error,
+    this.title = 'Something went wrong',
+    this.onRetry,
+  });
 
   final Object error;
   final String title;
@@ -220,7 +245,10 @@ class SectionTitle extends StatelessWidget {
         children: [
           Text(
             title,
-            style: theme.typography.body.md.copyWith(fontWeight: FontWeight.w600, color: theme.colors.foreground),
+            style: theme.typography.body.md.copyWith(
+              fontWeight: FontWeight.w600,
+              color: theme.colors.foreground,
+            ),
           ),
           if (count != null) ...[
             const SizedBox(width: 8),
@@ -228,38 +256,6 @@ class SectionTitle extends StatelessWidget {
           ],
           const Spacer(),
           ?trailing,
-        ],
-      ),
-    );
-  }
-}
-
-/// A compact, single-row page app bar. Place it outside the page's scrollable content to keep it visible.
-class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.actions = const [], this.leading});
-
-  final String title;
-  final List<Widget> actions;
-  final Widget? leading;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.theme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (leading != null) ...[leading!, const SizedBox(width: 8)],
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.typography.body.lg.copyWith(fontWeight: FontWeight.w700, color: theme.colors.foreground),
-            ),
-          ),
-          for (final action in actions) ...[const SizedBox(width: 8), action],
         ],
       ),
     );
@@ -274,14 +270,22 @@ class PageDescription extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-    child: Text(text, style: context.theme.typography.body.sm.copyWith(color: context.theme.colors.mutedForeground)),
+    padding: const .only(bottom: 12),
+    child: Text(
+      text,
+      style: context.theme.typography.body.sm.copyWith(color: context.theme.colors.mutedForeground),
+    ),
   );
 }
 
 /// Lays out [children] in a responsive grid with equal-height rows (without requiring a fixed aspect ratio).
 class ResponsiveWrap extends StatelessWidget {
-  const ResponsiveWrap({super.key, required this.children, required this.minItemWidth, this.spacing = 12});
+  const ResponsiveWrap({
+    super.key,
+    required this.children,
+    required this.minItemWidth,
+    this.spacing = 12,
+  });
 
   final List<Widget> children;
   final double minItemWidth;
@@ -292,7 +296,10 @@ class ResponsiveWrap extends StatelessWidget {
     if (children.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-        var columns = ((constraints.maxWidth + spacing) / (minItemWidth + spacing)).floor().clamp(1, children.length);
+        var columns = ((constraints.maxWidth + spacing) / (minItemWidth + spacing)).floor().clamp(
+          1,
+          children.length,
+        );
         // Prefer full rows (e.g. 4 items as 2×2 rather than 3 + 1).
         while (columns > 1 && children.length % columns != 0) {
           columns--;
@@ -349,7 +356,13 @@ class LogoMark extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [Color(0xFFFF5A61), Color(0xFFD1000A)],
         ),
-        boxShadow: [BoxShadow(color: const Color(0x40000000), blurRadius: size * 0.04, offset: Offset(0, size * 0.03))],
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0x40000000),
+            blurRadius: size * 0.04,
+            offset: Offset(0, size * 0.03),
+          ),
+        ],
       ),
     );
 
@@ -370,7 +383,10 @@ class LogoMark extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           for (var row = 0; row < 2; row++)
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [studWidget(), studWidget()]),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [studWidget(), studWidget()],
+            ),
         ],
       ),
     );
