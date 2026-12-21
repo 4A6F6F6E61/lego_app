@@ -14,10 +14,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Exports "unable to find" parts to Rebrickable. Without [parts], all lost parts of the collection are exported.
 Future<void> showExportMissingParts(BuildContext context, {List<SetPart>? parts, String? defaultTitle}) {
-  return showAppDialog<void>(
+  return showAppSheet<void>(
     context: context,
     title: 'Export missing parts',
     size: const Size(480, 560),
+    maxHeightRatio: 0.9,
     builder: (_) => ExportMissingPartsDialog(initialParts: parts, defaultTitle: defaultTitle),
   );
 }
@@ -89,7 +90,10 @@ class ExportMissingPartsDialog extends HookConsumerWidget {
     }
 
     if (partsAsync case AsyncError(:final error)) {
-      return AppDialog(title: 'Export missing parts', body: ErrorView(error: error));
+      return AppDialog(
+        title: 'Export missing parts',
+        body: ErrorView(error: error),
+      );
     }
 
     final parts = partsAsync.value ?? const <SetPart>[];
@@ -102,7 +106,9 @@ class ExportMissingPartsDialog extends HookConsumerWidget {
           'No parts are marked as "Unable to find". Open a part in any set and switch on "Unable to find" to export it '
           'here.',
         ),
-        actions: [FButton(mainAxisSize: MainAxisSize.min, onPress: () => closeDialog(context), child: const Text('Got it'))],
+        actions: [
+          FButton(mainAxisSize: MainAxisSize.min, onPress: () => closeDialog(context), child: const Text('Got it')),
+        ],
       );
     }
 
