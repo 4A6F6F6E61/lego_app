@@ -36,6 +36,20 @@ class LegoApi {
     );
   }
 
+  Future<dynamic> themesList({
+    required String apiKey,
+    int? page,
+    int? pageSize,
+    String? ordering,
+  }) async {
+    return apiGet(
+      rebrickableApiPath,
+      '/lego/themes/',
+      authHeaderKey: apiKey,
+      queryParameters: {'page': page, 'page_size': pageSize, 'ordering': ordering},
+    );
+  }
+
   // Future<dynamic> colorsRead(String id, {String? ordering}) async {
   //   return apiGet('/api/v3/lego/colors/$id/', queryParameters: {'ordering': ordering});
   // }

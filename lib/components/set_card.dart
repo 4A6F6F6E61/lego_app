@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/providers/db_providers.dart';
+import 'package:lego_app/providers/rebrickable_providers.dart';
 import 'package:lego_app/theme/app_theme.dart';
 
 /// Height of a [SetCard]; grids use it as their fixed main-axis extent.
@@ -19,8 +20,11 @@ class SetCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.theme;
     final colors = theme.colors;
-    // Only rebuilds when *this* set's progress changes.
+    // Only rebuilds when *this* set's progress or theme changes.
     final progress = ref.watch(setsProgressProvider.select((all) => all.value?[set.id]));
+    final themeName = set.themeId == null
+        ? null
+        : ref.watch(themesProvider.select((all) => all.value?[set.themeId!]?.name));
 
     return Surface(
       padding: EdgeInsets.zero,
@@ -59,7 +63,9 @@ class SetCard extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        ['#${set.setNum}', if (set.year != null) '${set.year}'].join(' · '),
+                        ['#${set.setNum}', if (set.year != null) '${set.year}', ?themeName].join(
+                          ' · ',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),

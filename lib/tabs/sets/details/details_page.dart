@@ -254,6 +254,9 @@ class _SetOverview extends ConsumerWidget {
     final theme = context.theme;
     final colors = theme.colors;
     final progressColor = AppPalette.progress(progress.fraction);
+    final themeName = set.themeId == null
+        ? null
+        : ref.watch(themesProvider.select((all) => all.value?[set.themeId!]?.name));
 
     return Surface(
       padding: const EdgeInsets.all(18),
@@ -287,6 +290,7 @@ class _SetOverview extends ConsumerWidget {
                       children: [
                         Pill(label: '#${set.setNum}', color: colors.primary),
                         if (set.year != null) Pill(label: '${set.year}', color: colors.mutedForeground),
+                        if (themeName != null) Pill(label: themeName, color: colors.mutedForeground),
                       ],
                     ),
                   ],

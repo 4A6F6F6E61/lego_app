@@ -141,41 +141,13 @@ class _PhotoMode extends HookConsumerWidget {
             ),
           )
         else
-          Surface(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.memory(image.value!.bytes, width: 64, height: 64, fit: BoxFit.cover),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Your photo',
-                        style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        scanning.value
-                            ? 'Identifying with Brickognize…'
-                            : items.isEmpty
-                            ? 'No match'
-                            : '${items.length} candidates',
-                        style: theme.typography.body.xs.copyWith(
-                          color: scanning.value
-                              ? theme.colors.primary
-                              : theme.colors.mutedForeground,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                for (final button in pickButtons) ...[const SizedBox(width: 8), button],
-              ],
-            ),
+          ScannedPhotoCard(
+            imageBytes: image.value!.bytes,
+            scanning: scanning.value,
+            candidateCount: items.length,
+            canUseCamera: canUseCamera,
+            onTakePhoto: () => pick(ImageSource.camera),
+            onChooseImage: () => pick(ImageSource.gallery),
           ),
         if (scanning.value) ...[const SizedBox(height: 16), const FProgress()],
         if (error.value != null) ...[
@@ -229,6 +201,118 @@ class _PhotoMode extends HookConsumerWidget {
           _Matches(query: current.id, exact: true, detectedColor: detectedColor),
         ],
       ],
+    );
+  }
+}
+
+class ScannedPhotoCard extends StatelessWidget {
+  const ScannedPhotoCard({
+    super.key,
+    required this.imageBytes,
+    required this.scanning,
+    required this.candidateCount,
+    required this.canUseCamera,
+    required this.onTakePhoto,
+    required this.onChooseImage,
+  });
+
+  final Uint8List imageBytes;
+  final bool scanning;
+  final int candidateCount;
+  final bool canUseCamera;
+  final VoidCallback onTakePhoto;
+  final VoidCallback onChooseImage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    final statusText = scanning
+        ? 'Identifying with Brickognize…'
+        : candidateCount == 0
+        ? 'No match'
+        : '$candidateCount ${candidateCount == 1 ? 'candidate' : 'candidates'}';
+
+    final thumbnail = ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.memory(imageBytes, width: 64, height: 64, fit: BoxFit.cover),
+    );
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Your photo',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          statusText,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.typography.body.xs.copyWith(
+            color: scanning ? theme.colors.primary : theme.colors.mutedForeground,
+          ),
+        ),
+      ],
+    );
+
+    final buttons = [
+      if (canUseCamera)
+        FButton(
+          size: FButtonSizeVariant.sm,
+          mainAxisSize: MainAxisSize.min,
+          prefix: const Icon(FLucideIcons.camera),
+          onPress: scanning ? null : onTakePhoto,
+          child: const Text('Take photo'),
+        ),
+      FButton(
+        variant: canUseCamera ? FButtonVariant.outline : FButtonVariant.primary,
+        size: FButtonSizeVariant.sm,
+        mainAxisSize: MainAxisSize.min,
+        prefix: const Icon(FLucideIcons.images),
+        onPress: scanning ? null : onChooseImage,
+        child: const Text('Choose image'),
+      ),
+    ];
+
+    return Surface(
+      padding: const EdgeInsets.all(12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 560) {
+            return Row(
+              children: [
+                thumbnail,
+                const SizedBox(width: 14),
+                Expanded(child: info),
+                const SizedBox(width: 12),
+                for (var i = 0; i < buttons.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  buttons[i],
+                ],
+              ],
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  thumbnail,
+                  const SizedBox(width: 14),
+                  Expanded(child: info),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: buttons),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -423,7 +507,7 @@ class _ScannerModePicker extends StatelessWidget {
           onChange: onChanged,
           segments: const [
             Segment(value: _Mode.photo, label: 'Photo', icon: FLucideIcons.camera),
-            Segment(value: _Mode.lookup, label: 'Part number or name', icon: FLucideIcons.search),
+            Segment(value: _Mode.lookup, label: 'Part lookup', icon: FLucideIcons.search),
           ],
         ),
       ),

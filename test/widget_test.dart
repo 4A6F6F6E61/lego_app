@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 import 'package:lego_app/api/models/color.dart';
+import 'package:lego_app/api/models/theme.dart';
 import 'package:lego_app/api/services/brickset_api.dart';
 import 'package:lego_app/app.dart';
 import 'package:lego_app/components/export_missing_parts_dialog.dart';
@@ -21,7 +23,10 @@ import 'package:lego_app/providers/rebrickable_providers.dart';
 import 'package:lego_app/providers/settings.dart';
 import 'package:lego_app/services/instruction_pdf_service.dart';
 import 'package:lego_app/services/rebrickable_export.dart';
+import 'package:lego_app/tabs/scanner/scanner_page.dart';
 import 'package:lego_app/tabs/sets/details/instructions_dialog.dart';
+import 'package:lego_app/tabs/sets/set_filters.dart';
+import 'package:lego_app/tabs/sets/sets_page.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:lego_app/util.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp;
@@ -51,20 +56,49 @@ SetPart part(
   isLost: lost,
 );
 
-LegoSet legoSet({String id = 'set-1', LegoSetStatus status = LegoSetStatus.currentlyBuilding}) => LegoSet(
+LegoSet legoSet({
+  String id = 'set-1',
+  String setNum = '75192-1',
+  String name = 'Millennium Falcon',
+  int? year,
+  int? themeId,
+  LegoSetStatus status = LegoSetStatus.currentlyBuilding,
+}) => LegoSet(
   id: id,
   userId: 'user-1',
-  setNum: '75192-1',
-  name: 'Millennium Falcon',
+  setNum: setNum,
+  name: name,
+  year: year,
+  themeId: themeId,
   createdAt: DateTime(2024),
   status: status,
 );
 
+/// Minimal 1x1 transparent PNG for widget tests that render [Image.memory].
+final testPngBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+);
+
+const testThemes = {
+  1: LegoTheme(id: 1, name: 'Technic'),
+  158: LegoTheme(id: 158, name: 'Star Wars'),
+  171: LegoTheme(id: 171, parentId: 158, name: 'Ultimate Collector Series'),
+  721: LegoTheme(id: 721, name: 'Icons'),
+  577: LegoTheme(id: 577, parentId: 721, name: 'Botanical Collection'),
+};
+
 /// In-memory stand-in for Supabase.
 class FakeRepository extends LegoRepository {
-  FakeRepository({List<SetPart> parts = const []}) : parts = List.of(parts);
+  FakeRepository({
+    List<SetPart> parts = const [],
+    List<LegoSet>? sets,
+    this.progressBySet,
+  }) : parts = List.of(parts),
+       sets = sets ?? [legoSet()];
 
   final List<SetPart> parts;
+  final List<LegoSet> sets;
+  final Map<String, SetProgress>? progressBySet;
   Profile? profile = const Profile(id: 'user-1');
   final writes = <({int id, int? quantityFound, bool? isSpare, bool? isLost})>[];
   final bulk = <({String setId, bool found})>[];
@@ -74,10 +108,11 @@ class FakeRepository extends LegoRepository {
   Future<List<SetPart>> fetchSetParts(String setId) async => parts.where((p) => p.setId == setId).toList();
 
   @override
-  Stream<List<LegoSet>> watchSets() => Stream.value([legoSet()]);
+  Stream<List<LegoSet>> watchSets() => Stream.value(sets);
 
   @override
-  Future<Map<String, SetProgress>> fetchAllSetProgress() async => {'set-1': SetProgress.fromParts(parts)};
+  Future<Map<String, SetProgress>> fetchAllSetProgress() async =>
+      progressBySet ?? {'set-1': SetProgress.fromParts(parts)};
 
   @override
   Future<List<PartSetMatch>> findPartInCollection(String query, {bool exact = false}) async => [
@@ -144,9 +179,14 @@ ProviderContainer makeContainer(FakeRepository repository) {
 }
 
 /// Pumps [child] inside the app's chrome (forui theme, toaster, localizations).
-Future<void> pumpApp(WidgetTester tester, Widget child, {List<dynamic> overrides = const []}) async {
+Future<void> pumpApp(
+  WidgetTester tester,
+  Widget child, {
+  List<dynamic> overrides = const [],
+  Size surfaceSize = const Size(1200, 1000),
+}) async {
   SharedPreferences.setMockInitialValues({});
-  tester.view.physicalSize = const Size(1200, 1000);
+  tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -155,6 +195,7 @@ Future<void> pumpApp(WidgetTester tester, Widget child, {List<dynamic> overrides
       overrides: [
         currentUserIdProvider.overrideWithValue('user-1'),
         colorsProvider.overrideWith((ref) async => testColors),
+        themesProvider.overrideWith((ref) async => testThemes),
         ...overrides.cast(),
       ],
       child: MaterialApp(
@@ -521,6 +562,252 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('List name'), findsOneWidget);
       expect(find.text('Create list'), findsOneWidget);
+    });
+
+    testWidgets('ScannedPhotoCard stacks buttons below on narrow phones without squishing title', (tester) async {
+      var tookPhoto = false;
+      var choseImage = false;
+      await pumpApp(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ScannedPhotoCard(
+              imageBytes: testPngBytes,
+              scanning: false,
+              candidateCount: 10,
+              canUseCamera: true,
+              onTakePhoto: () => tookPhoto = true,
+              onChooseImage: () => choseImage = true,
+            ),
+          ),
+        ),
+        surfaceSize: const Size(390, 844),
+      );
+
+      final titleRect = tester.getRect(find.text('Your photo'));
+      final takePhotoRect = tester.getRect(find.text('Take photo'));
+      final chooseImageRect = tester.getRect(find.text('Choose image'));
+      final cardRect = tester.getRect(find.byType(ScannedPhotoCard));
+
+      // Title sits horizontally on a single line instead of wrapping 1 character per line.
+      expect(titleRect.height, lessThan(30));
+      expect(find.text('10 candidates'), findsOneWidget);
+      // Buttons sit below the title row and completely inside the card.
+      expect(takePhotoRect.top, greaterThan(titleRect.bottom));
+      expect(chooseImageRect.right, lessThanOrEqualTo(cardRect.right));
+
+      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Choose image'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tookPhoto, isTrue);
+      expect(choseImage, isTrue);
+    });
+
+    testWidgets('ScannedPhotoCard places buttons inline on wide screens', (tester) async {
+      await pumpApp(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ScannedPhotoCard(
+              imageBytes: testPngBytes,
+              scanning: false,
+              candidateCount: 1,
+              canUseCamera: true,
+              onTakePhoto: () {},
+              onChooseImage: () {},
+            ),
+          ),
+        ),
+        surfaceSize: const Size(800, 600),
+      );
+
+      final titleRect = tester.getRect(find.text('Your photo'));
+      final takePhotoRect = tester.getRect(find.text('Take photo'));
+      expect(find.text('1 candidate'), findsOneWidget);
+      expect(takePhotoRect.left, greaterThan(titleRect.right));
+    });
+
+    testWidgets('SetsPage filters sets via Filter & sort sheet and clears active chips', (tester) async {
+      final sets = [
+        legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon', year: 2017, themeId: 171),
+        legoSet(id: 's2', setNum: '75301-1', name: 'X-Wing Fighter', year: 2021, themeId: 158),
+        legoSet(id: 's3', setNum: '42151-1', name: 'Bugatti Bolide', year: 2023, themeId: 1),
+      ];
+      final repository = FakeRepository(
+        sets: sets,
+        progressBySet: const {
+          's1': SetProgress(totalNeeded: 7541, totalFound: 500, lostLots: 2),
+          's2': SetProgress(totalNeeded: 474, totalFound: 474),
+          's3': SetProgress(totalNeeded: 905, totalFound: 0),
+        },
+      );
+
+      await pumpApp(
+        tester,
+        const SetsPage(),
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Millennium Falcon'), findsOneWidget);
+      expect(find.text('X-Wing Fighter'), findsOneWidget);
+      expect(find.text('Bugatti Bolide'), findsOneWidget);
+
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter & sort'), findsOneWidget);
+
+      // Select parent theme "Star Wars" (matches both direct 158 and UCS 171) + year 2017.
+      await tester.tap(find.text('Star Wars'));
+      await tester.pump();
+      expect(find.text('Show 2 sets'), findsOneWidget);
+
+      await tester.tap(find.text('2017'));
+      await tester.pump();
+      expect(find.text('Show 1 set'), findsOneWidget);
+
+      await tester.tap(find.text('Show 1 set'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter (2)'), findsOneWidget);
+      expect(find.text('Millennium Falcon'), findsOneWidget);
+      expect(find.text('X-Wing Fighter'), findsNothing);
+      expect(find.text('Bugatti Bolide'), findsNothing);
+
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter'), findsOneWidget);
+      expect(find.text('Bugatti Bolide'), findsOneWidget);
+    });
+
+    testWidgets('SetsPage filter button and bottom sheet fit on narrow phone screens', (tester) async {
+      final repository = FakeRepository(
+        sets: [
+          legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon', year: 2017, themeId: 171),
+          legoSet(id: 's2', setNum: '42151-1', name: 'Bugatti Bolide', year: 2023, themeId: 1),
+        ],
+        progressBySet: const {
+          's1': SetProgress(totalNeeded: 7541, totalFound: 500, lostLots: 1),
+          's2': SetProgress(totalNeeded: 905, totalFound: 0),
+        },
+      );
+
+      await pumpApp(
+        tester,
+        const SetsPage(),
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+        surfaceSize: const Size(390, 844),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter & sort'), findsOneWidget);
+
+      await tester.tap(find.text('2023'));
+      await tester.pump();
+      await tester.tap(find.text('Show 1 set'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter (1)'), findsOneWidget);
+      expect(find.text('Bugatti Bolide'), findsOneWidget);
+      expect(find.text('Millennium Falcon'), findsNothing);
+    });
+  });
+
+  group('SetFilters & themes', () {
+    test('theme hierarchy matches parent and sub-theme and handles cycles', () {
+      expect(themeMatchesSelection(171, {158}, testThemes), isTrue);
+      expect(themeMatchesSelection(158, {171}, testThemes), isFalse);
+      expect(themeMatchesSelection(1, {158}, testThemes), isFalse);
+      expect(themeDisplayName(577, testThemes, includeRoot: true), 'Icons › Botanical Collection');
+      expect(themeDisplayName(999, testThemes), 'Theme #999');
+
+      final cyclic = {
+        1: const LegoTheme(id: 1, parentId: 2, name: 'A'),
+        2: const LegoTheme(id: 2, parentId: 1, name: 'B'),
+      };
+      expect(themeChain(1, cyclic).length, 2);
+    });
+
+    test('buildThemeOptions groups sub-themes under parent and collapses single child', () {
+      final sets = [
+        legoSet(id: '1', themeId: 158),
+        legoSet(id: '2', themeId: 171),
+        legoSet(id: '3', themeId: 577),
+        legoSet(id: '4', themeId: 1),
+      ];
+      final options = buildThemeOptions(sets, testThemes);
+      expect(
+        options.map((o) => (o.label, o.count, o.isSubtheme)).toList(),
+        [
+          ('Icons › Botanical Collection', 1, false),
+          ('Star Wars', 2, false),
+          ('Ultimate Collector Series', 1, true),
+          ('Technic', 1, false),
+        ],
+      );
+    });
+
+    test('SetFilters filters by progress, size, lost parts, search and sorts', () {
+      final sets = [
+        legoSet(id: 'a', setNum: '75192-1', name: 'Falcon', year: 2017, themeId: 171),
+        legoSet(id: 'b', setNum: '42151-1', name: 'Bolide', year: 2023, themeId: 1),
+        legoSet(id: 'c', setNum: '10280-1', name: 'Bouquet', year: 2021, themeId: 577),
+      ];
+      const progress = {
+        'a': SetProgress(totalNeeded: 7541, totalFound: 1000, lostLots: 3),
+        'b': SetProgress(totalNeeded: 905, totalFound: 905),
+        'c': SetProgress(totalNeeded: 200, totalFound: 0),
+      };
+
+      // Lost parts only
+      expect(
+        const SetFilters(onlyWithLostParts: true)
+            .apply(sets, query: '', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['a'],
+      );
+      // Complete only
+      expect(
+        const SetFilters(progress: SetProgressFilter.complete)
+            .apply(sets, query: '', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['b'],
+      );
+      // Small sets only
+      expect(
+        const SetFilters(sizes: {SetSizeFilter.small})
+            .apply(sets, query: '', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['c'],
+      );
+      // Search by theme name
+      expect(
+        const SetFilters()
+            .apply(sets, query: 'botanical', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['c'],
+      );
+      // Sort newest first
+      expect(
+        const SetFilters(sort: SetSortOption.newest)
+            .apply(sets, query: '', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['b', 'c', 'a'],
+      );
+      // Sort by piece count descending
+      expect(
+        const SetFilters(sort: SetSortOption.partsDesc)
+            .apply(sets, query: '', progressBySet: progress, themes: testThemes)
+            .map((s) => s.id),
+        ['a', 'b', 'c'],
+      );
     });
   });
 
