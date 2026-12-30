@@ -1,16 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:lego_app/api/models/color.dart';
 import 'package:lego_app/api/models/theme.dart';
 import 'package:lego_app/api/services/brickset_api.dart';
 import 'package:lego_app/app.dart';
 import 'package:lego_app/components/export_missing_parts_dialog.dart';
+import 'package:lego_app/components/image_viewer.dart';
 import 'package:lego_app/components/part_card.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/data/lego_repository.dart';
@@ -25,6 +29,8 @@ import 'package:lego_app/services/instruction_pdf_service.dart';
 import 'package:lego_app/services/rebrickable_export.dart';
 import 'package:lego_app/tabs/scanner/scanner_page.dart';
 import 'package:lego_app/tabs/sets/details/instructions_dialog.dart';
+import 'package:lego_app/tabs/sets/details/part_detail_dialog.dart';
+import 'package:lego_app/tabs/sets/lost_parts_page.dart';
 import 'package:lego_app/tabs/sets/set_filters.dart';
 import 'package:lego_app/tabs/sets/sets_page.dart';
 import 'package:lego_app/theme/app_theme.dart';
@@ -89,12 +95,9 @@ const testThemes = {
 
 /// In-memory stand-in for Supabase.
 class FakeRepository extends LegoRepository {
-  FakeRepository({
-    List<SetPart> parts = const [],
-    List<LegoSet>? sets,
-    this.progressBySet,
-  }) : parts = List.of(parts),
-       sets = sets ?? [legoSet()];
+  FakeRepository({List<SetPart> parts = const [], List<LegoSet>? sets, this.progressBySet})
+    : parts = List.of(parts),
+      sets = sets ?? [legoSet()];
 
   final List<SetPart> parts;
   final List<LegoSet> sets;
@@ -105,7 +108,11 @@ class FakeRepository extends LegoRepository {
   bool failWrites = false;
 
   @override
-  Future<List<SetPart>> fetchSetParts(String setId) async => parts.where((p) => p.setId == setId).toList();
+  Future<List<SetPart>> fetchSetParts(String setId) async =>
+      parts.where((p) => p.setId == setId).toList();
+
+  @override
+  Future<List<SetPart>> fetchLostParts() async => parts.where((p) => p.isLost).toList();
 
   @override
   Stream<List<LegoSet>> watchSets() => Stream.value(sets);
@@ -115,9 +122,11 @@ class FakeRepository extends LegoRepository {
       progressBySet ?? {'set-1': SetProgress.fromParts(parts)};
 
   @override
-  Future<List<PartSetMatch>> findPartInCollection(String query, {bool exact = false}) async => [
-    PartSetMatch(set: legoSet(), parts: parts.where((p) => p.partNum == query).toList()),
-  ];
+  Future<List<PartSetMatch>> findPartInCollection(String query, {bool exact = false}) async {
+    final matchingParts = parts.where((p) => p.partNum == query).toList();
+    if (matchingParts.isEmpty) return const [];
+    return [PartSetMatch(set: sets.first, parts: matchingParts)];
+  }
 
   @override
   Future<void> updatePart(int partId, {int? quantityFound, bool? isSpare, bool? isLost}) async {
@@ -131,7 +140,12 @@ class FakeRepository extends LegoRepository {
   @override
   Future<Profile> updateProfile({required String? displayName, required String? username}) async {
     if (username == 'taken') throw const RepositoryException('That username is already taken.');
-    return profile = Profile(id: 'user-1', displayName: displayName, username: username, avatarUrl: profile?.avatarUrl);
+    return profile = Profile(
+      id: 'user-1',
+      displayName: displayName,
+      username: username,
+      avatarUrl: profile?.avatarUrl,
+    );
   }
 
   @override
@@ -224,7 +238,10 @@ void main() {
     });
 
     test('never counts more found than needed', () {
-      final progress = SetProgress.fromParts([part(1, needed: 2, found: 5), part(2, needed: 2, found: 0)]);
+      final progress = SetProgress.fromParts([
+        part(1, needed: 2, found: 5),
+        part(2, needed: 2, found: 0),
+      ]);
       expect(progress.totalFound, 2);
       expect(progress.fraction, 0.5);
     });
@@ -262,7 +279,10 @@ void main() {
     });
 
     test('LegoInstruction.fromJson falls back to a default description', () {
-      final parsed = LegoInstruction.fromJson({'description': '  ', 'URL': 'https://example.com/a.pdf'});
+      final parsed = LegoInstruction.fromJson({
+        'description': '  ',
+        'URL': 'https://example.com/a.pdf',
+      });
       expect(parsed.description, 'Instruction Booklet');
       expect(parsed.url, 'https://example.com/a.pdf');
     });
@@ -270,7 +290,10 @@ void main() {
 
   group('Profile', () {
     test('name falls back from display name to username to email', () {
-      expect(const Profile(id: 'u', displayName: ' Alice ', username: 'ali').nameOr('a@x.com'), 'Alice');
+      expect(
+        const Profile(id: 'u', displayName: ' Alice ', username: 'ali').nameOr('a@x.com'),
+        'Alice',
+      );
       expect(const Profile(id: 'u', username: 'ali').nameOr('a@x.com'), 'ali');
       expect(const Profile(id: 'u').nameOr('very.long.address@example.com'), 'very.long.address');
       expect(Profile.fallbackName(null), 'You');
@@ -317,15 +340,23 @@ void main() {
       await container.read(currentProfileProvider.future);
       expect(container.read(accountProvider)!.name, 'builder');
 
-      await container.read(currentProfileProvider.notifier).updateDetails(displayName: 'Alice Builder', username: 'alice');
+      await container
+          .read(currentProfileProvider.notifier)
+          .updateDetails(displayName: 'Alice Builder', username: 'alice');
       expect(container.read(accountProvider)!.name, 'Alice Builder');
       expect(container.read(accountProvider)!.initials, 'AB');
 
       await expectLater(
-        container.read(currentProfileProvider.notifier).updateDetails(displayName: null, username: 'taken'),
+        container
+            .read(currentProfileProvider.notifier)
+            .updateDetails(displayName: null, username: 'taken'),
         throwsA(isA<RepositoryException>()),
       );
-      expect(container.read(accountProvider)!.name, 'Alice Builder', reason: 'failed update keeps the old profile');
+      expect(
+        container.read(accountProvider)!.name,
+        'Alice Builder',
+        reason: 'failed update keeps the old profile',
+      );
     });
   });
 
@@ -377,7 +408,9 @@ void main() {
 
   group('SetPartsNotifier', () {
     test('applies changes optimistically and writes them debounced', () async {
-      final repository = FakeRepository(parts: [part(101, needed: 5, found: 2), part(102, needed: 3)]);
+      final repository = FakeRepository(
+        parts: [part(101, needed: 5, found: 2), part(102, needed: 3)],
+      );
       final container = makeContainer(repository);
       final provider = setPartsNotifierProvider('set-1');
       container.listen(provider, (_, _) {});
@@ -415,7 +448,11 @@ void main() {
 
     test('markAllFound leaves spares and lost parts alone', () async {
       final repository = FakeRepository(
-        parts: [part(1, needed: 3), part(2, needed: 2, lost: true), part(3, needed: 4, spare: true)],
+        parts: [
+          part(1, needed: 3),
+          part(2, needed: 2, lost: true),
+          part(3, needed: 4, spare: true),
+        ],
       );
       final container = makeContainer(repository);
       final provider = setPartsNotifierProvider('set-1');
@@ -450,7 +487,11 @@ void main() {
         Consumer(
           builder: (context, ref, _) {
             final parts = ref.watch(setPartsNotifierProvider('set-1')).value;
-            return parts == null ? const SizedBox() : Center(child: SizedBox(width: 420, child: PartCard(part: parts.single)));
+            return parts == null
+                ? const SizedBox()
+                : Center(
+                    child: SizedBox(width: 420, child: PartCard(part: parts.single)),
+                  );
           },
         ),
         overrides: [repositoryProvider.overrideWithValue(repository)],
@@ -499,7 +540,12 @@ void main() {
           builder: (context) => Center(
             child: FButton(
               mainAxisSize: MainAxisSize.min,
-              onPress: () async => result = await confirmAction(context, title: 'Reset?', message: 'Sure?', confirmLabel: 'Reset'),
+              onPress: () async => result = await confirmAction(
+                context,
+                title: 'Reset?',
+                message: 'Sure?',
+                confirmLabel: 'Reset',
+              ),
               child: const Text('Open'),
             ),
           ),
@@ -548,7 +594,10 @@ void main() {
     testWidgets('Export dialog switches to a new part list', (tester) async {
       await pumpApp(
         tester,
-        ExportMissingPartsDialog(initialParts: [part(1, needed: 3, lost: true)], defaultTitle: 'Falcon'),
+        ExportMissingPartsDialog(
+          initialParts: [part(1, needed: 3, lost: true)],
+          defaultTitle: 'Falcon',
+        ),
         overrides: [
           rebrickableApiKeyProvider.overrideWith(() => FakeApiKey('key')),
           userTokenProvider.overrideWith(() => FakeUserToken('token')),
@@ -564,7 +613,9 @@ void main() {
       expect(find.text('Create list'), findsOneWidget);
     });
 
-    testWidgets('ScannedPhotoCard stacks buttons below on narrow phones without squishing title', (tester) async {
+    testWidgets('ScannedPhotoCard stacks buttons below on narrow phones without squishing title', (
+      tester,
+    ) async {
       var tookPhoto = false;
       var choseImage = false;
       await pumpApp(
@@ -631,7 +682,9 @@ void main() {
       expect(takePhotoRect.left, greaterThan(titleRect.right));
     });
 
-    testWidgets('SetsPage filters sets via Filter & sort sheet and clears active chips', (tester) async {
+    testWidgets('SetsPage filters sets via Filter & sort sheet and clears active chips', (
+      tester,
+    ) async {
       final sets = [
         legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon', year: 2017, themeId: 171),
         legoSet(id: 's2', setNum: '75301-1', name: 'X-Wing Fighter', year: 2021, themeId: 158),
@@ -661,9 +714,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Filter & sort'), findsOneWidget);
 
-      // Select parent theme "Star Wars" (matches both direct 158 and UCS 171) + year 2017.
+      // Tapping a theme with sub-themes ("Star Wars") opens the sub-theme picker.
       await tester.tap(find.text('Star Wars'));
+      await tester.pumpAndSettle();
+      expect(find.text('All Star Wars'), findsOneWidget);
+      expect(find.text('Ultimate Collector Series'), findsOneWidget);
+
+      await tester.tap(find.text('All Star Wars'));
       await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
       expect(find.text('Show 2 sets'), findsOneWidget);
 
       await tester.tap(find.text('2017'));
@@ -685,7 +745,292 @@ void main() {
       expect(find.text('Bugatti Bolide'), findsOneWidget);
     });
 
-    testWidgets('SetsPage filter button and bottom sheet fit on narrow phone screens', (tester) async {
+    testWidgets('SetsPage sub-theme picker narrows to a single sub-theme', (tester) async {
+      final sets = [
+        legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon', year: 2017, themeId: 171),
+        legoSet(id: 's2', setNum: '75301-1', name: 'X-Wing Fighter', year: 2021, themeId: 158),
+      ];
+      final repository = FakeRepository(sets: sets);
+
+      await pumpApp(
+        tester,
+        const SetsPage(),
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Star Wars'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Ultimate Collector Series'));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Star Wars · Ultimate Collector Series'), findsOneWidget);
+      expect(find.text('Show 1 set'), findsOneWidget);
+
+      await tester.tap(find.text('Show 1 set'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Millennium Falcon'), findsOneWidget);
+      expect(find.text('X-Wing Fighter'), findsNothing);
+    });
+
+    testWidgets('PartDetailDialog Lookup navigates to ScannerPage lookup with part number', (
+      tester,
+    ) async {
+      final lostBrick = part(1, partNum: '3001', name: 'Brick 2 x 4', needed: 3, found: 1);
+      final repository = FakeRepository(
+        sets: [legoSet(id: 'set-1', name: 'Millennium Falcon')],
+        parts: [lostBrick],
+      );
+
+      final testRouter = GoRouter(
+        initialLocation: '/details',
+        routes: [
+          GoRoute(
+            path: '/details',
+            builder: (context, _) => Center(
+              child: FButton(
+                onPress: () => showPartDetails(context, lostBrick),
+                child: const Text('Open part'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/scanner',
+            builder: (_, state) => ScannerPage(
+              initialQuery: state.uri.queryParameters['q'],
+              lookupTrigger: state.extra,
+            ),
+          ),
+        ],
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1000, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserIdProvider.overrideWithValue('user-1'),
+            repositoryProvider.overrideWithValue(repository),
+            colorsProvider.overrideWith((ref) async => testColors),
+            themesProvider.overrideWith((ref) async => testThemes),
+          ],
+          child: MaterialApp.router(
+            routerConfig: testRouter,
+            localizationsDelegates: FLocalizations.localizationsDelegates,
+            supportedLocales: FLocalizations.supportedLocales,
+            builder: (context, child) => AppChrome(child: child!),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open part'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find in my sets'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Identify'), findsOneWidget);
+      expect(find.text('Millennium Falcon'), findsOneWidget);
+      expect(find.text('Brick 2 x 4'), findsOneWidget);
+    });
+
+    testWidgets('LostPartsPage groups lost parts by set and allows unmarking', (tester) async {
+      final sets = [
+        legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon'),
+        legoSet(id: 's2', setNum: '42151-1', name: 'Bugatti Bolide'),
+      ];
+      final parts = [
+        part(1, setId: 's1', partNum: '3001', name: 'Brick 2 x 4', needed: 4, found: 2, lost: true),
+        part(2, setId: 's2', partNum: '3023', name: 'Plate 1 x 2', needed: 2, found: 1, lost: true),
+        part(
+          3,
+          setId: 's2',
+          partNum: '3024',
+          name: 'Plate 1 x 1',
+          needed: 2,
+          found: 2,
+          lost: false,
+        ),
+      ];
+      final repository = FakeRepository(sets: sets, parts: parts);
+
+      await pumpApp(
+        tester,
+        const LostPartsPage(),
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Millennium Falcon'), findsOneWidget);
+      expect(find.text('Bugatti Bolide'), findsOneWidget);
+      expect(find.text('Brick 2 x 4'), findsOneWidget);
+      expect(find.text('Plate 1 x 2'), findsOneWidget);
+      expect(find.text('Plate 1 x 1'), findsNothing);
+
+      await tester.tap(find.bySemanticsLabel('Mark Brick 2 x 4 as no longer lost'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Brick 2 x 4'), findsNothing);
+      expect(find.text('Millennium Falcon'), findsNothing);
+      expect(find.text('Plate 1 x 2'), findsOneWidget);
+      expect(repository.writes.single.id, 1);
+      expect(repository.writes.single.isLost, isFalse);
+    });
+
+    testWidgets(
+      'Android predictive back closes modals, sheets, and image viewer before background page',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        Future<void> predictiveBack() async {
+          const codec = StandardMethodCodec();
+          Future<void> send(String method, [Object? args]) async {
+            final data = codec.encodeMethodCall(MethodCall(method, args));
+            await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+              SystemChannels.backGesture.name,
+              data,
+              (_) {},
+            );
+          }
+
+          await send('startBackGesture', <String, Object?>{
+            'touchOffset': <double>[10.0, 400.0],
+            'progress': 0.0,
+            'swipeEdge': 0,
+          });
+          await tester.pump();
+          await send('updateBackGestureProgress', <String, Object?>{
+            'touchOffset': <double>[80.0, 400.0],
+            'progress': 0.4,
+            'swipeEdge': 0,
+          });
+          await tester.pump();
+          await send('commitBackGesture');
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
+        final testRouter = GoRouter(
+          initialLocation: '/sets/details/1',
+          routes: [
+            StatefulShellRoute.indexedStack(
+              builder: (context, _, shell) => RootRouteScope(
+                isCurrent: ModalRoute.of(context)?.isCurrent ?? true,
+                child: shell,
+              ),
+              branches: [
+                StatefulShellBranch(
+                  routes: [
+                    GoRoute(
+                      path: '/sets',
+                      builder: (_, _) => const Center(child: Text('SetsPage')),
+                      routes: [
+                        GoRoute(
+                          path: 'details/:id',
+                          builder: (context, _) => Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('DetailsPage'),
+                                FButton(
+                                  onPress: () => showAppSheet<void>(
+                                    context: context,
+                                    builder: (sheetContext) => AppDialog(
+                                      title: 'SheetTitle',
+                                      body: FButton(
+                                        onPress: () => openImageViewer(
+                                          sheetContext,
+                                          imageUrl: '',
+                                          title: 'ViewerTitle',
+                                        ),
+                                        child: const Text('Open Viewer'),
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text('Open Sheet'),
+                                ),
+                                FButton(
+                                  onPress: () => showAppDialog<void>(
+                                    context: context,
+                                    builder: (_) => const AppDialog(
+                                      title: 'DialogTitle',
+                                      body: Text('DialogBody'),
+                                    ),
+                                  ),
+                                  child: const Text('Open Dialog'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp.router(
+            routerConfig: testRouter,
+            theme: AppTheme.material(Brightness.light),
+            localizationsDelegates: FLocalizations.localizationsDelegates,
+            supportedLocales: FLocalizations.supportedLocales,
+            builder: (context, child) => AppChrome(child: child!),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Viewer'));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // 1st back closes ImageViewer only.
+        await predictiveBack();
+        expect(find.text('ViewerTitle'), findsNothing);
+        expect(find.text('SheetTitle'), findsOneWidget);
+        expect(find.text('DetailsPage'), findsOneWidget);
+
+        // 2nd back closes Sheet only.
+        await predictiveBack();
+        expect(find.text('SheetTitle'), findsNothing);
+        expect(find.text('DetailsPage'), findsOneWidget);
+
+        // Dialog also closes before background page.
+        await tester.tap(find.text('Open Dialog'));
+        await tester.pumpAndSettle();
+        await predictiveBack();
+        expect(find.text('DialogTitle'), findsNothing);
+        expect(find.text('DetailsPage'), findsOneWidget);
+
+        // With no modal open, predictive back pops DetailsPage to SetsPage.
+        await predictiveBack();
+        expect(find.text('DetailsPage'), findsNothing);
+        expect(find.text('SetsPage'), findsOneWidget);
+      },
+    );
+
+    testWidgets('SetsPage filter button and bottom sheet fit on narrow phone screens', (
+      tester,
+    ) async {
       final repository = FakeRepository(
         sets: [
           legoSet(id: 's1', setNum: '75192-1', name: 'Millennium Falcon', year: 2017, themeId: 171),
@@ -735,23 +1080,24 @@ void main() {
       expect(themeChain(1, cyclic).length, 2);
     });
 
-    test('buildThemeOptions groups sub-themes under parent and collapses single child', () {
+    test('buildThemeGroups nests sub-themes under parent and collapses single child', () {
       final sets = [
         legoSet(id: '1', themeId: 158),
         legoSet(id: '2', themeId: 171),
         legoSet(id: '3', themeId: 577),
         legoSet(id: '4', themeId: 1),
       ];
-      final options = buildThemeOptions(sets, testThemes);
-      expect(
-        options.map((o) => (o.label, o.count, o.isSubtheme)).toList(),
-        [
-          ('Icons › Botanical Collection', 1, false),
-          ('Star Wars', 2, false),
-          ('Ultimate Collector Series', 1, true),
-          ('Technic', 1, false),
-        ],
-      );
+      final groups = buildThemeGroups(sets, testThemes);
+      expect(groups.map((g) => (g.label, g.count)).toList(), [
+        ('Icons · Botanical Collection', 1),
+        ('Star Wars', 2),
+        ('Technic', 1),
+      ]);
+      expect(groups[0].subthemes, isEmpty);
+      expect(groups[1].subthemes.map((s) => (s.name, s.count)).toList(), [
+        ('Ultimate Collector Series', 1),
+      ]);
+      expect(groups[2].subthemes, isEmpty);
     });
 
     test('SetFilters filters by progress, size, lost parts, search and sorts', () {
@@ -813,7 +1159,10 @@ void main() {
 
   group('InstructionPdfService', () {
     test('file names are sanitized and unique per URL', () {
-      const instruction = LegoInstruction(description: 'BI 3104, 120+4 / V29', url: 'https://example.com/6280459.pdf');
+      const instruction = LegoInstruction(
+        description: 'BI 3104, 120+4 / V29',
+        url: 'https://example.com/6280459.pdf',
+      );
       final name = instructionPdfService.getInstructionFileName('75192-1', instruction);
       expect(name, startsWith('75192-1_BI_3104_120_4_V29_'));
       expect(name, endsWith('.pdf'));
@@ -828,10 +1177,17 @@ void main() {
     test('downloadInstruction streams to disk and reports progress', () async {
       final dir = Directory.systemTemp.createTempSync('lego_instructions_test_');
       addTearDown(() => dir.deleteSync(recursive: true));
-      const instruction = LegoInstruction(description: 'Manual', url: 'https://example.com/manual.pdf');
+      const instruction = LegoInstruction(
+        description: 'Manual',
+        url: 'https://example.com/manual.pdf',
+      );
       final bytes = List<int>.generate(100, (i) => i);
       final client = _MockHttpClient(
-        (_) async => http.StreamedResponse(Stream.fromIterable([bytes.sublist(0, 50), bytes.sublist(50)]), 200, contentLength: 100),
+        (_) async => http.StreamedResponse(
+          Stream.fromIterable([bytes.sublist(0, 50), bytes.sublist(50)]),
+          200,
+          contentLength: 100,
+        ),
       );
 
       final progress = <double>[];
@@ -845,7 +1201,10 @@ void main() {
 
       expect(file.readAsBytesSync(), bytes);
       expect(progress.last, 1.0);
-      expect(await instructionPdfService.isInstructionDownloaded('9999-1', instruction, baseDir: dir), isTrue);
+      expect(
+        await instructionPdfService.isInstructionDownloaded('9999-1', instruction, baseDir: dir),
+        isTrue,
+      );
     });
   });
 }

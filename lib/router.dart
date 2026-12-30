@@ -5,6 +5,7 @@ import 'package:lego_app/navigation_page.dart';
 import 'package:lego_app/tabs/dashboard/dashboard_page.dart';
 import 'package:lego_app/tabs/scanner/scanner_page.dart';
 import 'package:lego_app/tabs/sets/details/details_page.dart';
+import 'package:lego_app/tabs/sets/lost_parts_page.dart';
 import 'package:lego_app/tabs/sets/sets_page.dart';
 import 'package:lego_app/tabs/settings/settings_page.dart';
 
@@ -54,6 +55,10 @@ final router = GoRouter(
               },
               routes: [
                 GoRoute(
+                  path: "lost",
+                  builder: (_, _) => const LostPartsPage(),
+                ),
+                GoRoute(
                   path: "details/:setId",
                   builder: (_, state) {
                     final setId = state.pathParameters['setId']!;
@@ -69,8 +74,11 @@ final router = GoRouter(
           routes: [
             GoRoute(
               path: "/scanner",
-              builder: (_, _) {
-                return const ScannerPage();
+              builder: (_, state) {
+                return ScannerPage(
+                  initialQuery: state.uri.queryParameters['q'],
+                  lookupTrigger: state.extra,
+                );
               },
             ),
           ],

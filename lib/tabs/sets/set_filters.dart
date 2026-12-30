@@ -162,23 +162,38 @@ class SetFilters {
   }
 }
 
-class ThemeFilterOption {
-  const ThemeFilterOption({
+class SubthemeOption {
+  const SubthemeOption({required this.id, required this.name, required this.count});
+
+  final int id;
+  final String name;
+  final int count;
+}
+
+class ThemeGroup {
+  const ThemeGroup({
     required this.id,
     required this.label,
     required this.count,
-    this.isSubtheme = false,
+    this.directCount = 0,
+    this.subthemes = const [],
   });
 
+  /// Theme ID that selects the whole group (root ID when sub-themes exist, otherwise the single leaf ID).
   final int id;
   final String label;
   final int count;
-  final bool isSubtheme;
+
+  /// Sets whose `themeId` is directly [id] rather than a narrower sub-theme.
+  final int directCount;
+  final List<SubthemeOption> subthemes;
+
+  bool get hasSubthemes => subthemes.isNotEmpty;
 }
 
-/// Builds the list of themes present in [sets], grouping sub-themes under their parent theme when Rebrickable theme
-/// metadata is available.
-List<ThemeFilterOption> buildThemeOptions(List<LegoSet> sets, Map<int, LegoTheme> themes) {
+/// Groups the themes present in [sets] by their top-level theme so the main filter list stays compact and themes with
+/// multiple sub-themes open a dedicated sub-theme picker.
+List<ThemeGroup> buildThemeGroups(List<LegoSet> sets, Map<int, LegoTheme> themes) {
   final setsWithTheme = sets.where((s) => s.themeId != null).toList();
   if (setsWithTheme.isEmpty) return const [];
 
@@ -198,7 +213,7 @@ List<ThemeFilterOption> buildThemeOptions(List<LegoSet> sets, Map<int, LegoTheme
       return a.compareTo(b);
     });
 
-  final options = <ThemeFilterOption>[];
+  final result = <ThemeGroup>[];
   for (final rootId in sortedRoots) {
     final group = grouped[rootId]!;
     final leafCounts = <int, int>{};
@@ -208,38 +223,46 @@ List<ThemeFilterOption> buildThemeOptions(List<LegoSet> sets, Map<int, LegoTheme
 
     if (leafCounts.length == 1) {
       final onlyId = leafCounts.keys.single;
-      options.add(
-        ThemeFilterOption(
+      result.add(
+        ThemeGroup(
           id: onlyId,
-          label: themeDisplayName(onlyId, themes, includeRoot: true),
+          label: _singleLeafLabel(rootId, onlyId, themes),
           count: group.length,
+          directCount: group.length,
         ),
       );
       continue;
     }
 
-    options.add(
-      ThemeFilterOption(
+    final subIds = leafCounts.keys.where((id) => id != rootId).toList()
+      ..sort((a, b) => compareNatural(themeDisplayName(a, themes), themeDisplayName(b, themes)));
+    result.add(
+      ThemeGroup(
         id: rootId,
         label: themeDisplayName(rootId, themes),
         count: group.length,
+        directCount: leafCounts[rootId] ?? 0,
+        subthemes: [
+          for (final subId in subIds)
+            SubthemeOption(id: subId, name: themeDisplayName(subId, themes), count: leafCounts[subId]!),
+        ],
       ),
     );
-
-    final subIds = leafCounts.keys.where((id) => id != rootId).toList()
-      ..sort((a, b) => compareNatural(themeDisplayName(a, themes), themeDisplayName(b, themes)));
-    for (final subId in subIds) {
-      options.add(
-        ThemeFilterOption(
-          id: subId,
-          label: themeDisplayName(subId, themes),
-          count: leafCounts[subId]!,
-          isSubtheme: true,
-        ),
-      );
-    }
   }
-  return options;
+  return result;
+}
+
+/// Concise label when every set under [rootId] shares a single sub-theme [leafId].
+String _singleLeafLabel(int rootId, int leafId, Map<int, LegoTheme> themes) {
+  final leaf = themes[leafId];
+  final root = themes[rootId];
+  if (leaf == null) return 'Theme #$leafId';
+  if (root == null || rootId == leafId) return leaf.name;
+  final rootLower = root.name.toLowerCase();
+  final leafLower = leaf.name.toLowerCase();
+  // Avoid redundant labels like "Creator · Creator 3-in-1" or "The Hobbit and Lord of the Rings · The Lord of the Rings".
+  if (leafLower.contains(rootLower) || rootLower.contains(leafLower)) return leaf.name;
+  return '${root.name} · ${leaf.name}';
 }
 
 /// Opens the sets filter & sort sheet (bottom sheet on phones, dialog on larger screens).
@@ -294,7 +317,7 @@ class SetsFilterSheet extends HookWidget {
   Widget build(BuildContext context) {
     final draft = useState(initial);
 
-    final themeOptions = useMemoized(() => buildThemeOptions(allSets, themes), [allSets, themes]);
+    final themeGroups = useMemoized(() => buildThemeGroups(allSets, themes), [allSets, themes]);
     final yearCounts = useMemoized(() {
       final counts = <int, int>{};
       for (final set in allSets) {
@@ -325,6 +348,23 @@ class SetsFilterSheet extends HookWidget {
       draft.value = draft.value.copyWith(themeIds: next);
     }
 
+    Future<void> openSubthemePicker(ThemeGroup group) async {
+      final groupIds = {group.id, for (final sub in group.subthemes) sub.id};
+      final currentForGroup = draft.value.themeIds.intersection(groupIds);
+      final picked = await showAppSheet<Set<int>>(
+        context: context,
+        title: group.label,
+        size: const Size(440, 520),
+        maxHeightRatio: 0.78,
+        builder: (_) => _SubthemePickerDialog(group: group, initialSelected: currentForGroup),
+      );
+      if (picked == null) return;
+      final next = Set<int>.of(draft.value.themeIds)
+        ..removeAll(groupIds)
+        ..addAll(picked);
+      draft.value = draft.value.copyWith(themeIds: next);
+    }
+
     void toggleYear(int year) {
       final next = Set<int>.of(draft.value.years);
       if (!next.add(year)) next.remove(year);
@@ -343,7 +383,7 @@ class SetsFilterSheet extends HookWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (themeOptions.isNotEmpty) ...[
+          if (themeGroups.isNotEmpty) ...[
             _FilterSectionHeader(
               title: 'Theme',
               trailing: themesLoading
@@ -354,13 +394,7 @@ class SetsFilterSheet extends HookWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final option in themeOptions)
-                  FilterChipButton(
-                    label: option.isSubtheme ? '↳ ${option.label}' : option.label,
-                    count: option.count,
-                    selected: draft.value.themeIds.contains(option.id),
-                    onPress: () => toggleTheme(option.id),
-                  ),
+                for (final group in themeGroups) _buildThemeChip(group, draft.value.themeIds, toggleTheme, openSubthemePicker),
               ],
             ),
             const SizedBox(height: 16),
@@ -451,6 +485,127 @@ class SetsFilterSheet extends HookWidget {
       ],
     );
   }
+
+  Widget _buildThemeChip(
+    ThemeGroup group,
+    Set<int> selectedIds,
+    ValueChanged<int> onToggle,
+    ValueChanged<ThemeGroup> onOpenSubthemes,
+  ) {
+    if (!group.hasSubthemes) {
+      return FilterChipButton(
+        label: group.label,
+        count: group.count,
+        selected: selectedIds.contains(group.id),
+        onPress: () => onToggle(group.id),
+      );
+    }
+
+    final allSelected = selectedIds.contains(group.id);
+    final selectedSubs = group.subthemes.where((s) => selectedIds.contains(s.id)).toList();
+    final isSelected = allSelected || selectedSubs.isNotEmpty;
+
+    final String label;
+    final int count;
+    if (allSelected) {
+      label = group.label;
+      count = group.count;
+    } else if (selectedSubs.length == 1) {
+      label = '${group.label} · ${selectedSubs.single.name}';
+      count = selectedSubs.single.count;
+    } else if (selectedSubs.length > 1) {
+      label = '${group.label} (${selectedSubs.length})';
+      count = selectedSubs.fold(0, (sum, s) => sum + s.count);
+    } else {
+      label = group.label;
+      count = group.count;
+    }
+
+    return FilterChipButton(
+      label: label,
+      count: count,
+      selected: isSelected,
+      hasSubmenu: true,
+      onPress: () => onOpenSubthemes(group),
+    );
+  }
+}
+
+class _SubthemePickerDialog extends HookWidget {
+  const _SubthemePickerDialog({required this.group, required this.initialSelected});
+
+  final ThemeGroup group;
+  final Set<int> initialSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = useState(Set<int>.of(initialSelected));
+    final colors = context.theme.colors;
+    final allSelected = selected.value.contains(group.id);
+
+    void toggleAll() {
+      selected.value = allSelected ? <int>{} : {group.id};
+    }
+
+    void toggleSub(int subId) {
+      final next = Set<int>.of(selected.value)..remove(group.id);
+      if (!next.add(subId)) next.remove(subId);
+      selected.value = next;
+    }
+
+    Widget checkIcon(bool checked) => Icon(
+      checked ? FLucideIcons.circleCheck : FLucideIcons.circle,
+      size: 18,
+      color: checked ? colors.primary : colors.mutedForeground.withValues(alpha: 0.45),
+    );
+
+    return AppDialog(
+      title: group.label,
+      subtitle: '${group.count} ${group.count == 1 ? 'set' : 'sets'} · pick all or narrow by sub-theme',
+      icon: FLucideIcons.layers,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FTileGroup(
+            children: [
+              FTile(
+                title: Text('All ${group.label}'),
+                subtitle: Text('Includes all ${group.count} sets in this theme'),
+                suffix: checkIcon(allSelected),
+                onPress: toggleAll,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const _FilterSectionHeader(title: 'Sub-themes'),
+          FTileGroup(
+            children: [
+              for (final sub in group.subthemes)
+                FTile(
+                  title: Text(sub.name),
+                  details: Text('${sub.count} ${sub.count == 1 ? 'set' : 'sets'}'),
+                  suffix: checkIcon(selected.value.contains(sub.id)),
+                  onPress: () => toggleSub(sub.id),
+                ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        FButton(
+          variant: FButtonVariant.outline,
+          mainAxisSize: MainAxisSize.min,
+          onPress: selected.value.isEmpty ? null : () => selected.value = <int>{},
+          child: const Text('Clear'),
+        ),
+        FButton(
+          mainAxisSize: MainAxisSize.min,
+          onPress: () => closeDialog(context, selected.value),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }
 
 class _FilterSectionHeader extends StatelessWidget {
@@ -489,6 +644,7 @@ class FilterChipButton extends StatelessWidget {
     required this.onPress,
     this.count,
     this.removable = false,
+    this.hasSubmenu = false,
   });
 
   final String label;
@@ -496,6 +652,7 @@ class FilterChipButton extends StatelessWidget {
   final VoidCallback onPress;
   final int? count;
   final bool removable;
+  final bool hasSubmenu;
 
   @override
   Widget build(BuildContext context) {
@@ -549,6 +706,10 @@ class FilterChipButton extends StatelessWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+              ],
+              if (hasSubmenu) ...[
+                const SizedBox(width: 4),
+                Icon(FLucideIcons.chevronDown, size: 12, color: muted),
               ],
               if (removable) ...[
                 const SizedBox(width: 4),

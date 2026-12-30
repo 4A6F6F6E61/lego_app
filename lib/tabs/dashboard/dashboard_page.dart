@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lego_app/components/export_missing_parts_dialog.dart';
 import 'package:lego_app/components/set_card.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/lego_set.dart';
@@ -86,11 +85,13 @@ class _DashboardContent extends ConsumerWidget {
               onPress: () => context.go('/sets'),
             ),
             _ActionTile(
-              icon: FLucideIcons.shoppingCart,
+              icon: FLucideIcons.circleAlert,
               color: AppPalette.lost,
-              title: 'Order missing parts',
-              subtitle: 'Export to Rebrickable',
-              onPress: () => showExportMissingParts(context),
+              title: 'Lost parts',
+              subtitle: lostLots == 0
+                  ? 'View & export missing pieces'
+                  : '$lostLots lost ${lostLots == 1 ? 'part' : 'parts'} across sets',
+              onPress: () => context.go('/sets/lost'),
             ),
             _ActionTile(
               icon: FLucideIcons.refreshCw,
@@ -235,6 +236,7 @@ class _OverviewCard extends StatelessWidget {
                 value: lostLots,
                 icon: FLucideIcons.circleAlert,
                 color: AppPalette.lost,
+                onPress: () => context.go('/sets/lost'),
               ),
             ],
           ),
@@ -245,23 +247,34 @@ class _OverviewCard extends StatelessWidget {
 }
 
 class _OverviewMetric extends StatelessWidget {
-  const _OverviewMetric({required this.label, required this.value, required this.icon, required this.color});
+  const _OverviewMetric({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+    this.onPress,
+  });
 
   final String label;
   final int value;
   final IconData icon;
   final Color color;
+  final VoidCallback? onPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
     final colors = theme.colors;
-    return Container(
+
+    Widget content({bool hovered = false}) => AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.muted.withValues(alpha: colors.brightness == Brightness.dark ? 0.55 : 0.7),
+        color: hovered
+            ? Color.alphaBlend(color.withValues(alpha: 0.08), colors.muted)
+            : colors.muted.withValues(alpha: colors.brightness == Brightness.dark ? 0.55 : 0.7),
         borderRadius: theme.style.borderRadius.md,
-        border: Border.all(color: colors.border),
+        border: Border.all(color: hovered ? color.withValues(alpha: 0.45) : colors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,6 +292,8 @@ class _OverviewMetric extends StatelessWidget {
                   style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
                 ),
               ),
+              if (onPress != null)
+                Icon(FLucideIcons.chevronRight, size: 13, color: colors.mutedForeground),
             ],
           ),
           const SizedBox(height: 6),
@@ -288,6 +303,13 @@ class _OverviewMetric extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    if (onPress == null) return content();
+    return FTappable(
+      semanticsLabel: '$label: $value',
+      onPress: onPress,
+      builder: (context, variants, _) => content(hovered: variants.contains(FTappableVariant.hovered)),
     );
   }
 }

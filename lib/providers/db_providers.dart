@@ -248,11 +248,14 @@ class SetPartsNotifier extends _$SetPartsNotifier {
     () => _repository.updatePart(partId, isSpare: isSpare),
   );
 
-  Future<void> toggleLost(int partId, bool isLost) => _optimisticFlag(
-    partId,
-    (p) => p.copyWith(isLost: isLost),
-    () => _repository.updatePart(partId, isLost: isLost),
-  );
+  Future<void> toggleLost(int partId, bool isLost) async {
+    await _optimisticFlag(
+      partId,
+      (p) => p.copyWith(isLost: isLost),
+      () => _repository.updatePart(partId, isLost: isLost),
+    );
+    if (ref.mounted) ref.invalidate(lostPartsProvider);
+  }
 
   Future<void> markAllFound() => _bulkUpdate(
     found: true,
@@ -288,9 +291,34 @@ class SetPartsNotifier extends _$SetPartsNotifier {
 
 /// Every part marked "unable to find", across all sets.
 @riverpod
-Future<List<SetPart>> lostParts(Ref ref) {
-  if (ref.watch(currentUserIdProvider) == null) return Future.value(const []);
-  return ref.watch(repositoryProvider).fetchLostParts();
+class LostParts extends _$LostParts {
+  @override
+  Future<List<SetPart>> build() async {
+    if (ref.watch(currentUserIdProvider) == null) return const [];
+    return ref.watch(repositoryProvider).fetchLostParts();
+  }
+
+  /// Clears the "lost" flag on [part] optimistically and keeps set details & progress counts in sync.
+  Future<void> unmarkLost(SetPart part) async {
+    final before = state.value;
+    if (before != null) {
+      state = AsyncData([for (final p in before) if (p.id != part.id) p]);
+    }
+
+    final setParts = setPartsNotifierProvider(part.setId);
+    if (ref.read(setParts.exists) && ref.read(setParts).hasValue) {
+      await ref.read(setParts.notifier).toggleLost(part.id, false);
+      return;
+    }
+
+    try {
+      await ref.read(repositoryProvider).updatePart(part.id, isLost: false);
+      if (ref.mounted) ref.invalidate(setsProgressProvider);
+    } catch (error) {
+      ref.read(saveErrorsProvider.notifier).report(error);
+      if (ref.mounted && before != null) state = AsyncData(before);
+    }
+  }
 }
 
 /// Where is this part used? Powers both the scanner ([exact] part number) and the manual part lookup.

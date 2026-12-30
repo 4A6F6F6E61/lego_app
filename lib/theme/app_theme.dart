@@ -58,7 +58,54 @@ abstract final class AppTheme {
 
   static FThemeData of(Brightness brightness) => brightness == Brightness.dark ? dark : light;
 
-  static ThemeData material(Brightness brightness) => of(brightness).toApproximateMaterialTheme();
+  static ThemeData material(Brightness brightness) {
+    final base = of(brightness).toApproximateMaterialTheme();
+    return base.copyWith(
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          ...base.pageTransitionsTheme.builders,
+          TargetPlatform.android: const _ModalAwarePredictiveBackBuilder(),
+        },
+      ),
+    );
+  }
+}
+
+/// Propagates whether the enclosing shell route is currently the top-most route on the root navigator.
+///
+/// When a modal, sheet, or full-screen overlay is pushed onto the root navigator (`useRootNavigator: true`), routes
+/// inside a nested branch navigator remain `isCurrent` on their own navigator. Exposing this flag lets Android's
+/// predictive-back gesture yield to the root modal instead of popping the page behind it.
+class RootRouteScope extends InheritedWidget {
+  const RootRouteScope({super.key, required this.isCurrent, required super.child});
+
+  final bool isCurrent;
+
+  static bool isCurrentOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RootRouteScope>()?.isCurrent ?? true;
+
+  @override
+  bool updateShouldNotify(RootRouteScope oldWidget) => isCurrent != oldWidget.isCurrent;
+}
+
+class _ModalAwarePredictiveBackBuilder extends PageTransitionsBuilder {
+  const _ModalAwarePredictiveBackBuilder();
+
+  static const _delegate = PredictiveBackPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return PopScope(
+      canPop: RootRouteScope.isCurrentOf(context),
+      child: _delegate.buildTransitions(route, context, animation, secondaryAnimation, child),
+    );
+  }
 }
 
 /// Semantic accent colors shared by the whole app (status, progress, part flags).

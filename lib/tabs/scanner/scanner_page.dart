@@ -23,11 +23,25 @@ enum _Mode { photo, lookup }
 
 /// "Which of my sets does this loose piece belong to?" — by photo (Brickognize) or by typing a part number / name.
 class ScannerPage extends HookWidget {
-  const ScannerPage({super.key});
+  const ScannerPage({super.key, this.initialQuery, this.lookupTrigger});
+
+  /// Pre-fills Part lookup when navigating here from a part details sheet (e.g. `/scanner?q=3001`).
+  final String? initialQuery;
+
+  /// Distinct token per navigation so repeating the same [initialQuery] still switches back to lookup mode.
+  final Object? lookupTrigger;
 
   @override
   Widget build(BuildContext context) {
-    final mode = useState(_Mode.photo);
+    final hasInitialQuery = initialQuery?.trim().isNotEmpty ?? false;
+    final mode = useState(hasInitialQuery ? _Mode.lookup : _Mode.photo);
+
+    useEffect(() {
+      if (initialQuery?.trim().isNotEmpty ?? false) {
+        mode.value = _Mode.lookup;
+      }
+      return null;
+    }, [initialQuery, lookupTrigger]);
 
     return FScaffold(
       header: const FHeader(title: Text('Identify')),
@@ -35,7 +49,12 @@ class ScannerPage extends HookWidget {
         index: mode.value.index,
         children: [
           _PhotoMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
-          _LookupMode(mode: mode.value, onModeChanged: (value) => mode.value = value),
+          _LookupMode(
+            mode: mode.value,
+            onModeChanged: (value) => mode.value = value,
+            initialQuery: initialQuery,
+            lookupTrigger: lookupTrigger,
+          ),
         ],
       ),
     );
@@ -436,22 +455,40 @@ class _CandidateCard extends StatelessWidget {
 // ---------------------------------------------------------------------------------------------------------------------
 
 class _LookupMode extends HookWidget {
-  const _LookupMode({required this.mode, required this.onModeChanged});
+  const _LookupMode({
+    required this.mode,
+    required this.onModeChanged,
+    this.initialQuery,
+    this.lookupTrigger,
+  });
 
   final _Mode mode;
   final ValueChanged<_Mode> onModeChanged;
+  final String? initialQuery;
+  final Object? lookupTrigger;
 
   @override
   Widget build(BuildContext context) {
-    final input = useState('');
-    final query = useState('');
+    final seeded = initialQuery?.trim() ?? '';
+    final controller = useTextEditingController(text: seeded);
+    final input = useState(seeded);
+    final query = useState(seeded);
+
+    useEffect(() {
+      final next = initialQuery?.trim();
+      if (next != null && next.isNotEmpty) {
+        controller.text = next;
+        input.value = next;
+        query.value = next;
+      }
+      return null;
+    }, [initialQuery, lookupTrigger]);
 
     // Debounce typing so every keystroke doesn't hit the database.
     useEffect(() {
-      final timer = Timer(
-        const Duration(milliseconds: 350),
-        () => query.value = input.value.trim(),
-      );
+      final trimmed = input.value.trim();
+      if (trimmed == query.value) return null;
+      final timer = Timer(const Duration(milliseconds: 350), () => query.value = trimmed);
       return timer.cancel;
     }, [input.value]);
 
@@ -461,12 +498,15 @@ class _LookupMode extends HookWidget {
         const PageDescription('Find out which of your sets a loose piece belongs to.'),
         _ScannerModePicker(mode: mode, onChanged: onModeChanged),
         FTextField(
-          autofocus: true,
+          autofocus: seeded.isEmpty,
           hint: 'e.g. 3001, 3023b or "plate 1 x 2"',
           description: const Text(
             'Part numbers are often molded on the piece itself. Searches every set in your collection.',
           ),
-          control: FTextFieldControl.managed(onChange: (value) => input.value = value.text),
+          control: FTextFieldControl.managed(
+            controller: controller,
+            onChange: (value) => input.value = value.text,
+          ),
           clearable: (value) => value.text.isNotEmpty,
           prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
             context,

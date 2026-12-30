@@ -32,7 +32,13 @@ class SetsPage extends HookConsumerWidget {
         title: const Text('Sets'),
         suffixes: [
           FHeaderAction(
+            icon: const Icon(FLucideIcons.circleAlert),
+            semanticsLabel: 'Lost parts',
+            onPress: () => context.go('/sets/lost'),
+          ),
+          FHeaderAction(
             icon: const Icon(FLucideIcons.scanSearch),
+            semanticsLabel: 'Identify a piece',
             onPress: () => context.go('/scanner'),
           ),
         ],
@@ -281,7 +287,7 @@ class _ActiveFiltersBar extends StatelessWidget {
       children: [
         for (final themeId in sortedThemes)
           FilterChipButton(
-            label: themeDisplayName(themeId, themes),
+            label: themeDisplayName(themeId, themes, includeRoot: true),
             selected: true,
             removable: true,
             onPress: () => onChanged(

@@ -7,6 +7,7 @@ import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/settings.dart';
 import 'package:lego_app/tabs/settings/profile_section.dart';
+import 'package:lego_app/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 class _Destination {
@@ -39,8 +40,11 @@ class NavigationPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppBackdrop(
-      child: LayoutBuilder(
+    final isRootCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    return RootRouteScope(
+      isCurrent: isRootCurrent,
+      child: AppBackdrop(
+        child: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= kSidebarMinWidth) {
             return Row(
@@ -84,6 +88,7 @@ class NavigationPage extends StatelessWidget {
             ],
           );
         },
+      ),
       ),
     );
   }

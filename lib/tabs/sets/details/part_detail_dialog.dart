@@ -1,11 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lego_app/components/image_viewer.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
+import 'package:lego_app/router.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -22,7 +24,12 @@ Future<void> showPartDetails(BuildContext context, SetPart part) {
 
 /// Details of one part. Watches the live part (it used to show a stale snapshot taken when the dialog opened).
 class PartDetailDialog extends ConsumerWidget {
-  const PartDetailDialog({super.key, required this.setId, required this.partId, required this.initial});
+  const PartDetailDialog({
+    super.key,
+    required this.setId,
+    required this.partId,
+    required this.initial,
+  });
 
   final String setId;
   final int partId;
@@ -34,7 +41,8 @@ class PartDetailDialog extends ConsumerWidget {
     final colors = theme.colors;
     final part =
         ref.watch(
-          setPartsNotifierProvider(setId).select((parts) => parts.value?.where((p) => p.id == partId).firstOrNull),
+          setPartsNotifierProvider(setId)
+              .select((parts) => parts.value?.where((p) => p.id == partId).firstOrNull),
         ) ??
         initial;
     final notifier = ref.read(setPartsNotifierProvider(setId).notifier);
@@ -71,7 +79,11 @@ class PartDetailDialog extends ConsumerWidget {
                     Positioned(
                       right: 6,
                       bottom: 6,
-                      child: Icon(FLucideIcons.zoomIn, size: 16, color: const Color(0xFF0B1220).withValues(alpha: 0.5)),
+                      child: Icon(
+                        FLucideIcons.zoomIn,
+                        size: 16,
+                        color: const Color(0xFF0B1220).withValues(alpha: 0.5),
+                      ),
                     ),
                 ],
               ),
@@ -83,7 +95,10 @@ class PartDetailDialog extends ConsumerWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (legoColor != null) ...[ColorDot(color: legoColor.color, size: 14), const SizedBox(width: 8)],
+                if (legoColor != null) ...[
+                  ColorDot(color: legoColor.color, size: 14),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   legoColor?.name ?? 'Color #${part.colorId}',
                   style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
@@ -123,11 +138,26 @@ class PartDetailDialog extends ConsumerWidget {
             value: part.isSpare,
             onChange: (value) => notifier.toggleSpare(part.id, value),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
+              FButton(
+                variant: FButtonVariant.outline,
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FLucideIcons.search),
+                onPress: () {
+                  final goRouter = GoRouter.maybeOf(context) ?? router;
+                  closeDialog(context);
+                  goRouter.go(
+                    '/scanner?q=${Uri.encodeQueryComponent(part.partNum)}',
+                    extra: Object(),
+                  );
+                },
+                child: const Text('Lookup'),
+              ),
               FButton(
                 variant: FButtonVariant.ghost,
                 size: FButtonSizeVariant.sm,
@@ -169,7 +199,11 @@ class PartDetailDialog extends ConsumerWidget {
           prefix: const Icon(FLucideIcons.checkCheck),
           child: const Text('Found all'),
         ),
-        FButton(mainAxisSize: MainAxisSize.min, onPress: () => closeDialog(context), child: const Text('Done')),
+        FButton(
+          mainAxisSize: MainAxisSize.min,
+          onPress: () => closeDialog(context),
+          child: const Text('Done'),
+        ),
       ],
     );
   }
