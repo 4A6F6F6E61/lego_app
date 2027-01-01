@@ -17,6 +17,7 @@ import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
 import 'package:lego_app/providers/settings.dart';
 import 'package:lego_app/router.dart';
+import 'package:lego_app/services/alt_build_pdf_chunking.dart';
 import 'package:lego_app/services/rebrickable_csv_parser.dart';
 import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_import_dialog.dart';
 import 'package:lego_app/theme/app_theme.dart';
@@ -38,7 +39,7 @@ enum _LeftoverFilter {
   bool matches(LeftoverPart part) => switch (this) {
     all => true,
     remaining => !part.isFinished && !part.isSpare,
-    taken => part.isFinished && !part.isSpare,
+    taken => part.quantityTaken > 0,
     spares => part.isSpare,
   };
 }
@@ -136,30 +137,49 @@ class _AltBuildContent extends HookConsumerWidget {
   final LegoSet set;
   final AltBuild altBuild;
 
-  Future<void> _openOrAttachPdf(BuildContext context, WidgetRef ref) async {
-    final store = ref.read(altBuildStoreProvider);
-    if (!store.supportsLocalPdf) {
-      showAppToast(
-        context,
-        'Local PDFs are unavailable on web',
-        description: 'Use the Rebrickable link to open instructions in your browser.',
-      );
-      return;
-    }
+  Future<void> _openOrAttachPdf(BuildContext context, WidgetRef ref, ValueNotifier<bool> pdfBusy) async {
+    if (pdfBusy.value) return;
+    final pdfService = ref.read(altBuildPdfServiceProvider);
+    final repo = ref.read(repositoryProvider);
 
-    if (altBuild.hasInstructionPdf && await store.hasInstructionPdfFile(altBuild.instructionPdfPath)) {
+    Future<void> openStoredPdf(String storagePath, String? fileName) async {
+      pdfBusy.value = true;
       try {
-        final result = await store.openInstructionPdf(altBuild.instructionPdfPath!);
-        if (!context.mounted || result.type == ResultType.done) return;
-        showAppToast(
-          context,
-          result.type == ResultType.noAppToOpen ? 'No PDF viewer found' : 'Could not open PDF',
-          description: result.message.isEmpty ? null : result.message,
-          error: true,
+        final result = await pdfService.openFromStorage(
+          repository: repo,
+          storagePath: storagePath,
+          fileName: fileName,
         );
+        if (!context.mounted || result == null || result.type == ResultType.done) return;
+        if (result.type == ResultType.noAppToOpen) {
+          final canFallbackBrowser = !isChunkedPdfStoragePath(storagePath);
+          showAppToast(
+            context,
+            'No PDF viewer found',
+            description: canFallbackBrowser ? null : 'Install a PDF viewer app to open this file.',
+            error: true,
+            actionLabel: canFallbackBrowser ? 'Open in browser' : null,
+            onAction: canFallbackBrowser
+                ? () => pdfService.openInBrowser(repository: repo, storagePath: storagePath)
+                : null,
+          );
+        } else {
+          showAppToast(
+            context,
+            'Could not open PDF',
+            description: result.message.isEmpty ? null : result.message,
+            error: true,
+          );
+        }
       } catch (e) {
         if (context.mounted) showAppToast(context, 'Could not open PDF', description: '$e', error: true);
+      } finally {
+        if (context.mounted) pdfBusy.value = false;
       }
+    }
+
+    if (altBuild.hasInstructionPdf) {
+      await openStoredPdf(altBuild.instructionPdfPath!, altBuild.instructionFileName);
       return;
     }
 
@@ -171,18 +191,23 @@ class _AltBuildContent extends HookConsumerWidget {
         if (context.mounted) showAppToast(context, 'Selected PDF is empty', error: true);
         return;
       }
+      pdfBusy.value = true;
       final updated = await ref.read(altBuildsProvider.notifier).updateAltBuild(
         altBuildId: altBuild.id,
         instructionPdfBytes: bytes,
         instructionFileName: file.name,
       );
       if (!context.mounted) return;
-      showAppToast(context, 'Attached ${file.name}');
+      pdfBusy.value = false;
+      showAppToast(context, 'Uploaded ${file.name}');
       if (updated?.instructionPdfPath != null) {
-        await store.openInstructionPdf(updated!.instructionPdfPath!);
+        await openStoredPdf(updated!.instructionPdfPath!, updated.instructionFileName);
       }
     } catch (e) {
-      if (context.mounted) showAppToast(context, 'Could not attach PDF', description: '$e', error: true);
+      if (context.mounted) {
+        pdfBusy.value = false;
+        showAppToast(context, 'Could not upload PDF', description: '$e', error: true);
+      }
     }
   }
 
@@ -260,6 +285,7 @@ class _AltBuildContent extends HookConsumerWidget {
 
     final query = useState('');
     final filter = useState(_LeftoverFilter.all);
+    final pdfBusy = useState(false);
     final searchFocus = useFocusNode();
 
     final setParts = partsAsync.value ?? const <SetPart>[];
@@ -287,7 +313,8 @@ class _AltBuildContent extends HookConsumerWidget {
       altBuild: altBuild,
       diff: diff,
       partsLoaded: partsAsync.hasValue,
-      onOpenPdf: () => _openOrAttachPdf(context, ref),
+      pdfBusy: pdfBusy.value,
+      onOpenPdf: () => _openOrAttachPdf(context, ref, pdfBusy),
       onOpenRebrickable: _openRebrickable,
       onShowExtraParts: () => _showExtraPartsDialog(context, set, diff.extraParts, colorsById),
     );
@@ -397,9 +424,11 @@ class _AltBuildContent extends HookConsumerWidget {
         ],
         suffixes: [
           FHeaderAction(
-            icon: const Icon(FLucideIcons.bookOpen),
-            semanticsLabel: altBuild.hasInstructionPdf ? 'Open instruction PDF' : 'Attach instruction PDF',
-            onPress: () => _openOrAttachPdf(context, ref),
+            icon: pdfBusy.value
+                ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+                : const Icon(FLucideIcons.bookOpen),
+            semanticsLabel: altBuild.hasInstructionPdf ? 'Open instruction PDF' : 'Upload instruction PDF',
+            onPress: pdfBusy.value ? null : () => _openOrAttachPdf(context, ref, pdfBusy),
           ),
           FHeaderAction(
             icon: const Icon(FLucideIcons.externalLink),
@@ -431,6 +460,7 @@ class _AltBuildOverview extends ConsumerWidget {
     required this.altBuild,
     required this.diff,
     required this.partsLoaded,
+    required this.pdfBusy,
     required this.onOpenPdf,
     required this.onOpenRebrickable,
     required this.onShowExtraParts,
@@ -440,6 +470,7 @@ class _AltBuildOverview extends ConsumerWidget {
   final AltBuild altBuild;
   final AltBuildDiff diff;
   final bool partsLoaded;
+  final bool pdfBusy;
   final VoidCallback onOpenPdf;
   final VoidCallback onOpenRebrickable;
   final VoidCallback onShowExtraParts;
@@ -448,7 +479,6 @@ class _AltBuildOverview extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.theme;
     final colors = theme.colors;
-    final store = ref.watch(altBuildStoreProvider);
     final progressColor = AppPalette.progress(diff.takenFraction);
 
     return Surface(
@@ -556,15 +586,20 @@ class _AltBuildOverview extends ConsumerWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (store.supportsLocalPdf)
-                FButton(
-                  variant: altBuild.hasInstructionPdf ? FButtonVariant.primary : FButtonVariant.outline,
-                  size: FButtonSizeVariant.sm,
-                  mainAxisSize: MainAxisSize.min,
-                  prefix: Icon(altBuild.hasInstructionPdf ? FLucideIcons.fileText : FLucideIcons.paperclip),
-                  onPress: onOpenPdf,
-                  child: Text(altBuild.hasInstructionPdf ? 'Open PDF' : 'Attach PDF'),
+              FButton(
+                variant: altBuild.hasInstructionPdf ? FButtonVariant.primary : FButtonVariant.outline,
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                prefix: pdfBusy
+                    ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+                    : Icon(altBuild.hasInstructionPdf ? FLucideIcons.fileText : FLucideIcons.upload),
+                onPress: pdfBusy ? null : onOpenPdf,
+                child: Text(
+                  pdfBusy
+                      ? (altBuild.hasInstructionPdf ? 'Loading…' : 'Uploading…')
+                      : (altBuild.hasInstructionPdf ? 'Open PDF' : 'Upload PDF'),
                 ),
+              ),
               FButton(
                 variant: FButtonVariant.outline,
                 size: FButtonSizeVariant.sm,

@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:lego_app/db/models/alt_build.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/db/models/profile.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/db/models/set_progress.dart';
+import 'package:lego_app/services/alt_build_pdf_chunking.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Single place for every Supabase read/write the app does.
@@ -21,6 +23,9 @@ class LegoRepository {
   /// Supabase (PostgREST) silently caps every response at 1000 rows by default. Large sets (and anything that spans
   /// the whole collection) easily exceed that, so list queries are fetched page by page.
   static const _pageSize = 1000;
+
+  /// Private Supabase Storage bucket holding user-uploaded alt build instruction PDFs.
+  static const altBuildInstructionsBucket = 'alt-build-instructions';
 
   String get _userId {
     final id = _client.auth.currentUser?.id;
@@ -256,6 +261,232 @@ class LegoRepository {
   /// Marks every part of a set as found (or resets the set when [found] is false) server-side.
   Future<void> setAllPartsFound(String setId, {required bool found}) =>
       _invoke('set-all-parts-found', {'setId': setId, 'found': found});
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Alt builds (`lego_app.alt_builds` + private `alt-build-instructions` storage bucket)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  Future<List<AltBuild>> fetchAltBuilds() async {
+    final rows = await _fetchAll(
+      () => _client
+          .from('alt_builds')
+          .select()
+          .eq('user_id', _userId)
+          .order('created_at', ascending: false),
+    );
+    return rows.map(AltBuild.fromJson).toList();
+  }
+
+  Future<AltBuild> createAltBuild({
+    required String setId,
+    required String name,
+    required List<AltBuildPart> parts,
+    String? rebrickableUrl,
+    Uint8List? instructionPdfBytes,
+    String? instructionFileName,
+  }) async {
+    final userId = _userId;
+    final trimmedUrl = rebrickableUrl?.trim();
+    final insertedRow = await _client
+        .from('alt_builds')
+        .insert({
+          'set_id': setId,
+          'user_id': userId,
+          'name': name.trim(),
+          'rebrickable_url': (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
+          'parts': [for (final part in parts) part.toJson()],
+          'taken_by_key': const <String, int>{},
+        })
+        .select()
+        .single();
+
+    final created = AltBuild.fromJson(insertedRow);
+    if (instructionPdfBytes == null || instructionPdfBytes.isEmpty) {
+      return created;
+    }
+
+    final fileName = (instructionFileName?.trim().isNotEmpty ?? false)
+        ? instructionFileName!.trim()
+        : '${name.trim()}.pdf';
+
+    String? storagePath;
+    try {
+      storagePath = await _uploadAltBuildPdf(userId: userId, altBuildId: created.id, bytes: instructionPdfBytes);
+      final updatedRow = await _client
+          .from('alt_builds')
+          .update({
+            'instruction_pdf_path': storagePath,
+            'instruction_file_name': fileName,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', created.id)
+          .select()
+          .single();
+      return AltBuild.fromJson(updatedRow);
+    } catch (_) {
+      // Roll back the newly created row if the PDF upload failed so we don't leave partial data behind.
+      try {
+        await _client.from('alt_builds').delete().eq('id', created.id);
+      } catch (_) {}
+      if (storagePath != null) await _removeAltBuildPdf(storagePath);
+      rethrow;
+    }
+  }
+
+  Future<AltBuild> updateAltBuild({
+    required AltBuild existing,
+    String? name,
+    List<AltBuildPart>? parts,
+    String? rebrickableUrl,
+    bool clearRebrickableUrl = false,
+    Uint8List? instructionPdfBytes,
+    String? instructionFileName,
+    bool clearInstructionPdf = false,
+  }) async {
+    final userId = _userId;
+    final previousPath = existing.instructionPdfPath;
+    String? uploadedPath;
+
+    final updates = <String, dynamic>{
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (name != null) updates['name'] = name.trim();
+    if (parts != null) updates['parts'] = [for (final part in parts) part.toJson()];
+    if (clearRebrickableUrl) {
+      updates['rebrickable_url'] = null;
+    } else if (rebrickableUrl != null) {
+      final trimmed = rebrickableUrl.trim();
+      updates['rebrickable_url'] = trimmed.isEmpty ? null : trimmed;
+    }
+
+    if (clearInstructionPdf) {
+      updates['instruction_pdf_path'] = null;
+      updates['instruction_file_name'] = null;
+    } else if (instructionPdfBytes != null && instructionPdfBytes.isEmpty == false) {
+      uploadedPath = await _uploadAltBuildPdf(userId: userId, altBuildId: existing.id, bytes: instructionPdfBytes);
+      updates['instruction_pdf_path'] = uploadedPath;
+      updates['instruction_file_name'] = (instructionFileName?.trim().isNotEmpty ?? false)
+          ? instructionFileName!.trim()
+          : '${(name ?? existing.name).trim()}.pdf';
+    }
+
+    try {
+      final row = await _client
+          .from('alt_builds')
+          .update(updates)
+          .eq('id', existing.id)
+          .select()
+          .single();
+      if ((clearInstructionPdf || uploadedPath != null) && previousPath != null && previousPath != uploadedPath) {
+        await _removeAltBuildPdf(previousPath);
+      }
+      return AltBuild.fromJson(row);
+    } catch (_) {
+      if (uploadedPath != null) await _removeAltBuildPdf(uploadedPath);
+      rethrow;
+    }
+  }
+
+  Future<void> updateAltBuildTaken(String altBuildId, Map<String, int> takenByKey) {
+    return _client
+        .from('alt_builds')
+        .update({
+          'taken_by_key': takenByKey,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', altBuildId);
+  }
+
+  Future<void> deleteAltBuild(AltBuild altBuild) async {
+    await _client.from('alt_builds').delete().eq('id', altBuild.id);
+    if (altBuild.hasInstructionPdf) {
+      await _removeAltBuildPdf(altBuild.instructionPdfPath!);
+    }
+  }
+
+  Future<Uint8List> downloadAltBuildPdf(String storagePath) async {
+    final bucket = _client.storage.from(altBuildInstructionsBucket);
+    if (!isChunkedPdfStoragePath(storagePath)) {
+      return bucket.download(storagePath);
+    }
+    final manifestBytes = await bucket.download(storagePath);
+    final chunkPaths = decodePdfChunkManifest(manifestBytes);
+    final chunks = <Uint8List>[];
+    for (final chunkPath in chunkPaths) {
+      chunks.add(await bucket.download(chunkPath));
+    }
+    return reassemblePdfChunks(chunks);
+  }
+
+  Future<String> createAltBuildPdfSignedUrl(String storagePath, {int expiresInSeconds = 300}) =>
+      _client.storage.from(altBuildInstructionsBucket).createSignedUrl(storagePath, expiresInSeconds);
+
+  Future<String> _uploadAltBuildPdf({
+    required String userId,
+    required String altBuildId,
+    required Uint8List bytes,
+  }) async {
+    final bucket = _client.storage.from(altBuildInstructionsBucket);
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final prefix = '$userId/$altBuildId/$stamp';
+
+    if (bytes.length <= maxSinglePdfUploadBytes) {
+      final path = '$prefix.pdf';
+      await bucket.uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(contentType: 'application/pdf', upsert: true),
+      );
+      return path;
+    }
+
+    // Large Studio PDFs exceed Supabase Free plan's 50 MB single-object cap, so split into 20 MB chunks + manifest.
+    final chunks = splitPdfIntoChunks(bytes, chunkSize: altBuildPdfChunkSizeBytes);
+    final uploadedPaths = <String>[];
+    try {
+      for (var i = 0; i < chunks.length; i++) {
+        final chunkPath = '$prefix.chunk.${i.toString().padLeft(3, '0')}';
+        await bucket.uploadBinary(
+          chunkPath,
+          chunks[i],
+          fileOptions: const FileOptions(contentType: 'application/octet-stream', upsert: true),
+        );
+        uploadedPaths.add(chunkPath);
+      }
+      final manifestPath = '$prefix$altBuildPdfManifestSuffix';
+      final manifestBytes = encodePdfChunkManifest(chunkPaths: uploadedPaths, totalBytes: bytes.length);
+      await bucket.uploadBinary(
+        manifestPath,
+        manifestBytes,
+        fileOptions: const FileOptions(contentType: 'application/json', upsert: true),
+      );
+      return manifestPath;
+    } catch (_) {
+      if (uploadedPaths.isNotEmpty) await _removeStoragePaths(uploadedPaths);
+      rethrow;
+    }
+  }
+
+  Future<void> _removeAltBuildPdf(String storagePath) async {
+    if (!isChunkedPdfStoragePath(storagePath)) {
+      await _removeStoragePaths([storagePath]);
+      return;
+    }
+    final pathsToRemove = <String>[storagePath];
+    try {
+      final manifestBytes = await _client.storage.from(altBuildInstructionsBucket).download(storagePath);
+      pathsToRemove.addAll(decodePdfChunkManifest(manifestBytes));
+    } catch (_) {}
+    await _removeStoragePaths(pathsToRemove);
+  }
+
+  Future<void> _removeStoragePaths(List<String> paths) async {
+    try {
+      await _client.storage.from(altBuildInstructionsBucket).remove(paths);
+    } catch (_) {
+      // Stale files in storage shouldn't break deleting or replacing an alt build.
+    }
+  }
 
   /// Imports the user's Rebrickable collection (sets and their inventories).
   Future<Map<String, dynamic>> syncRebrickable({required String apiKey, required String userToken}) {

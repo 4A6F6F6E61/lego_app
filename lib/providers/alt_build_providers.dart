@@ -1,15 +1,16 @@
-import 'dart:math' as math;
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lego_app/data/lego_repository.dart';
 import 'package:lego_app/db/models/alt_build.dart';
 import 'package:lego_app/providers/db_providers.dart';
-import 'package:lego_app/services/alt_build_store.dart';
+import 'package:lego_app/services/alt_build_pdf_service.dart';
 
-/// Persistence store for alt builds; overridable in tests.
-final altBuildStoreProvider = Provider<AltBuildStore>((ref) => altBuildStore);
+/// Helper for downloading and opening alt build PDFs from Supabase Storage; overridable in tests.
+final altBuildPdfServiceProvider = Provider<AltBuildPdfService>((ref) => altBuildPdfService);
 
-/// All saved alt builds for the signed-in user.
+/// All saved alt builds for the signed-in user (backed by Supabase `lego_app.alt_builds`).
 final altBuildsProvider = AsyncNotifierProvider<AltBuildsNotifier, List<AltBuild>>(AltBuildsNotifier.new);
 
 /// Saved alt builds belonging to a single set, newest first.
@@ -26,35 +27,27 @@ final altBuildByIdProvider = Provider.family<AltBuild?, String>((ref, altBuildId
 });
 
 class AltBuildsNotifier extends AsyncNotifier<List<AltBuild>> {
-  static final _random = math.Random();
+  static const _debounce = Duration(milliseconds: 350);
+
+  final Map<String, Timer> _debounceTimers = {};
+  final Map<String, ({Map<String, int> pending, Map<String, int> confirmed})> _pendingTaken = {};
+  late LegoRepository _repository;
 
   @override
   Future<List<AltBuild>> build() async {
-    final userId = ref.watch(currentUserIdProvider);
-    if (userId == null) return const [];
-    return ref.watch(altBuildStoreProvider).loadAll(userId);
+    final errors = ref.read(saveErrorsProvider.notifier);
+    _repository = ref.watch(repositoryProvider);
+    ref.onDispose(() => _flushPendingWrites(errors));
+    if (ref.watch(currentUserIdProvider) == null) return const [];
+    return _repository.fetchAltBuilds();
   }
 
-  String _requireUserId() {
-    final userId = ref.read(currentUserIdProvider);
-    if (userId == null) throw StateError('Not signed in');
-    return userId;
-  }
+  AltBuild? _find(String altBuildId) => state.value?.where((b) => b.id == altBuildId).firstOrNull;
 
-  String _generateId() {
-    final ts = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-    final rand = _random.nextInt(0xFFFFFF).toRadixString(36).padLeft(5, '0');
-    return 'alt_${ts}_$rand';
-  }
-
-  Future<void> _persist(String userId, List<AltBuild> next) async {
-    state = AsyncData(next);
-    try {
-      await ref.read(altBuildStoreProvider).saveAll(userId, next);
-    } catch (e) {
-      ref.read(saveErrorsProvider.notifier).report(e);
-      rethrow;
-    }
+  void _replace(AltBuild updated) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData([for (final item in current) item.id == updated.id ? updated : item]);
   }
 
   Future<AltBuild> addAltBuild({
@@ -65,34 +58,17 @@ class AltBuildsNotifier extends AsyncNotifier<List<AltBuild>> {
     Uint8List? instructionPdfBytes,
     String? instructionFileName,
   }) async {
-    final userId = _requireUserId();
     final current = state.value ?? await future;
-    final store = ref.read(altBuildStoreProvider);
-    final now = DateTime.now();
-    final id = _generateId();
-
-    String? pdfPath;
-    String? pdfName;
-    if (instructionPdfBytes != null && instructionPdfBytes.isNotEmpty && store.supportsLocalPdf) {
-      pdfPath = await store.saveInstructionPdf(altBuildId: id, bytes: instructionPdfBytes);
-      pdfName = (instructionFileName?.trim().isNotEmpty ?? false) ? instructionFileName!.trim() : '$name.pdf';
-    }
-
-    final trimmedUrl = rebrickableUrl?.trim();
-    final build = AltBuild(
-      id: id,
+    final created = await _repository.createAltBuild(
       setId: setId,
-      name: name.trim(),
-      rebrickableUrl: (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
-      instructionPdfPath: pdfPath,
-      instructionFileName: pdfName,
+      name: name,
       parts: parts,
-      createdAt: now,
-      updatedAt: now,
+      rebrickableUrl: rebrickableUrl,
+      instructionPdfBytes: instructionPdfBytes,
+      instructionFileName: instructionFileName,
     );
-
-    await _persist(userId, [...current, build]);
-    return build;
+    state = AsyncData([created, ...current]);
+    return created;
   }
 
   Future<AltBuild?> updateAltBuild({
@@ -105,68 +81,50 @@ class AltBuildsNotifier extends AsyncNotifier<List<AltBuild>> {
     String? instructionFileName,
     bool clearInstructionPdf = false,
   }) async {
-    final userId = _requireUserId();
     final current = state.value ?? await future;
     final existing = current.where((b) => b.id == altBuildId).firstOrNull;
     if (existing == null) return null;
 
-    final store = ref.read(altBuildStoreProvider);
-    String? nextPdfPath = existing.instructionPdfPath;
-    String? nextPdfName = existing.instructionFileName;
-
-    if (clearInstructionPdf) {
-      await store.deleteInstructionPdf(existing.instructionPdfPath);
-      nextPdfPath = null;
-      nextPdfName = null;
-    } else if (instructionPdfBytes != null && instructionPdfBytes.isNotEmpty && store.supportsLocalPdf) {
-      nextPdfPath = await store.saveInstructionPdf(altBuildId: existing.id, bytes: instructionPdfBytes);
-      nextPdfName = (instructionFileName?.trim().isNotEmpty ?? false)
-          ? instructionFileName!.trim()
-          : '${(name ?? existing.name).trim()}.pdf';
-    }
-
-    final trimmedUrl = rebrickableUrl?.trim();
-    final updated = existing.copyWith(
-      name: name?.trim(),
+    final updated = await _repository.updateAltBuild(
+      existing: existing,
+      name: name,
       parts: parts,
-      rebrickableUrl: (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
-      clearRebrickableUrl: clearRebrickableUrl || (rebrickableUrl != null && (trimmedUrl == null || trimmedUrl.isEmpty)),
-      instructionPdfPath: nextPdfPath,
-      instructionFileName: nextPdfName,
+      rebrickableUrl: rebrickableUrl,
+      clearRebrickableUrl: clearRebrickableUrl,
+      instructionPdfBytes: instructionPdfBytes,
+      instructionFileName: instructionFileName,
       clearInstructionPdf: clearInstructionPdf,
-      updatedAt: DateTime.now(),
     );
-
-    final next = [for (final item in current) item.id == altBuildId ? updated : item];
-    await _persist(userId, next);
+    _replace(updated);
     return updated;
   }
 
   Future<void> deleteAltBuild(String altBuildId) async {
-    final userId = _requireUserId();
     final current = state.value ?? await future;
     final existing = current.where((b) => b.id == altBuildId).firstOrNull;
     if (existing == null) return;
 
-    await ref.read(altBuildStoreProvider).deleteInstructionPdf(existing.instructionPdfPath);
-    await _persist(userId, [for (final item in current) if (item.id != altBuildId) item]);
+    _debounceTimers.remove(altBuildId)?.cancel();
+    _pendingTaken.remove(altBuildId);
+
+    await _repository.deleteAltBuild(existing);
+    state = AsyncData([for (final item in current) if (item.id != altBuildId) item]);
   }
 
-  Future<void> setTakenQuantity({
+  void setTakenQuantity({
     required String altBuildId,
     required String partKey,
     required int quantity,
     required int maxQuantity,
-  }) async {
-    final userId = _requireUserId();
-    final current = state.value ?? await future;
-    final existing = current.where((b) => b.id == altBuildId).firstOrNull;
+  }) {
+    final existing = _find(altBuildId);
     if (existing == null) return;
 
     final clamped = quantity.clamp(0, maxQuantity);
     final prev = existing.takenByKey[partKey] ?? 0;
     if (prev == clamped) return;
 
+    final confirmed = _pendingTaken[altBuildId]?.confirmed ?? existing.takenByKey;
     final nextTaken = Map<String, int>.of(existing.takenByKey);
     if (clamped == 0) {
       nextTaken.remove(partKey);
@@ -174,18 +132,18 @@ class AltBuildsNotifier extends AsyncNotifier<List<AltBuild>> {
       nextTaken[partKey] = clamped;
     }
 
-    final updated = existing.copyWith(takenByKey: nextTaken, updatedAt: DateTime.now());
-    final next = [for (final item in current) item.id == altBuildId ? updated : item];
-    await _persist(userId, next);
+    _replace(existing.copyWith(takenByKey: nextTaken, updatedAt: DateTime.now()));
+    _pendingTaken[altBuildId] = (pending: nextTaken, confirmed: confirmed);
+
+    _debounceTimers[altBuildId]?.cancel();
+    _debounceTimers[altBuildId] = Timer(_debounce, () => _writeTaken(altBuildId));
   }
 
   Future<void> markAllLeftoversTaken({
     required String altBuildId,
     required List<LeftoverPart> leftovers,
   }) async {
-    final userId = _requireUserId();
-    final current = state.value ?? await future;
-    final existing = current.where((b) => b.id == altBuildId).firstOrNull;
+    final existing = _find(altBuildId);
     if (existing == null) return;
 
     final nextTaken = Map<String, int>.of(existing.takenByKey);
@@ -193,20 +151,68 @@ class AltBuildsNotifier extends AsyncNotifier<List<AltBuild>> {
       if (part.isSpare) continue;
       nextTaken[part.key] = part.quantityLeftover;
     }
-
-    final updated = existing.copyWith(takenByKey: nextTaken, updatedAt: DateTime.now());
-    final next = [for (final item in current) item.id == altBuildId ? updated : item];
-    await _persist(userId, next);
+    await _writeTakenImmediate(existing, nextTaken);
   }
 
   Future<void> resetTaken({required String altBuildId}) async {
-    final userId = _requireUserId();
-    final current = state.value ?? await future;
-    final existing = current.where((b) => b.id == altBuildId).firstOrNull;
+    final existing = _find(altBuildId);
     if (existing == null) return;
+    await _writeTakenImmediate(existing, const {});
+  }
 
-    final updated = existing.copyWith(takenByKey: const {}, updatedAt: DateTime.now());
-    final next = [for (final item in current) item.id == altBuildId ? updated : item];
-    await _persist(userId, next);
+  Future<void> _writeTakenImmediate(AltBuild existing, Map<String, int> nextTaken) async {
+    final altBuildId = existing.id;
+    _debounceTimers.remove(altBuildId)?.cancel();
+    final confirmed = _pendingTaken.remove(altBuildId)?.confirmed ?? existing.takenByKey;
+
+    _replace(existing.copyWith(takenByKey: nextTaken, updatedAt: DateTime.now()));
+    try {
+      await _repository.updateAltBuildTaken(altBuildId, nextTaken);
+    } catch (e) {
+      final latest = _find(altBuildId);
+      if (latest != null) _replace(latest.copyWith(takenByKey: confirmed));
+      ref.read(saveErrorsProvider.notifier).report(e);
+      rethrow;
+    }
+  }
+
+  Future<void> _writeTaken(String altBuildId) async {
+    _debounceTimers.remove(altBuildId);
+    final entry = _pendingTaken[altBuildId];
+    if (entry == null) return;
+    final errors = ref.read(saveErrorsProvider.notifier);
+
+    try {
+      await _repository.updateAltBuildTaken(altBuildId, entry.pending);
+      if (_pendingTaken[altBuildId]?.pending == entry.pending) {
+        _pendingTaken.remove(altBuildId);
+      }
+    } catch (e) {
+      if (_pendingTaken[altBuildId]?.pending == entry.pending) {
+        _pendingTaken.remove(altBuildId);
+        if (ref.mounted) {
+          final latest = _find(altBuildId);
+          if (latest != null) _replace(latest.copyWith(takenByKey: entry.confirmed));
+        }
+      }
+      errors.report(e);
+    }
+  }
+
+  void _flushPendingWrites(SaveErrors errors) {
+    for (final timer in _debounceTimers.values) {
+      timer.cancel();
+    }
+    _debounceTimers.clear();
+    final entries = Map<String, ({Map<String, int> pending, Map<String, int> confirmed})>.of(_pendingTaken);
+    _pendingTaken.clear();
+
+    for (final entry in entries.entries) {
+      unawaited(
+        _repository.updateAltBuildTaken(entry.key, entry.value.pending).catchError((Object e) {
+          errors.report(e);
+        }),
+      );
+    }
   }
 }

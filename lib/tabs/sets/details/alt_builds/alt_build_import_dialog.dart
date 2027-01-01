@@ -14,6 +14,8 @@ import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/providers/alt_build_providers.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
+import 'package:lego_app/services/alt_build_pdf_chunking.dart';
+import 'package:lego_app/services/instruction_pdf_service.dart';
 import 'package:lego_app/services/rebrickable_csv_parser.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -60,7 +62,6 @@ class ImportAltBuildDialog extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.theme;
     final colors = theme.colors;
-    final store = ref.watch(altBuildStoreProvider);
     final setParts = ref.watch(setPartsNotifierProvider(set.id)).value ?? const <SetPart>[];
     final colorsById = ref.watch(colorsProvider).value ?? const <int, LegoColor>{};
 
@@ -188,6 +189,13 @@ class ImportAltBuildDialog extends HookConsumerWidget {
 
     final hasPdf = !clearExistingPdf.value && (pendingPdfBytes.value != null || (existing?.hasInstructionPdf ?? false));
     final canSave = !saving.value && formName.trim().isNotEmpty && (parsedParts.value?.isNotEmpty ?? false);
+    final pendingSizeLabel = pendingPdfBytes.value == null
+        ? null
+        : InstructionPdfService.formatBytes(pendingPdfBytes.value!.length);
+    final pdfSubtitle = hasPdf
+        ? [pendingPdfName.value ?? 'Uploaded PDF', ?pendingSizeLabel].join(' · ')
+        : 'Upload a downloaded PDF to your account';
+    final willChunkUpload = (pendingPdfBytes.value?.length ?? 0) > maxSinglePdfUploadBytes;
 
     return AppDialog(
       title: existing == null ? 'Import alt build' : 'Edit alt build',
@@ -350,63 +358,66 @@ class ImportAltBuildDialog extends HookConsumerWidget {
             control: FTextFieldControl.managed(controller: urlController),
             clearable: (value) => value.text.isNotEmpty,
           ),
-          if (store.supportsLocalPdf) ...[
-            const SizedBox(height: 14),
-            Surface(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  IconBadge(
-                    icon: hasPdf ? FLucideIcons.fileText : FLucideIcons.bookOpen,
-                    color: hasPdf ? colors.primary : colors.mutedForeground,
-                    size: 32,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+          const SizedBox(height: 14),
+          Surface(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                IconBadge(
+                  icon: hasPdf ? FLucideIcons.fileText : FLucideIcons.bookOpen,
+                  color: hasPdf ? colors.primary : colors.mutedForeground,
+                  size: 32,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Instruction PDF (optional)',
+                        style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        pdfSubtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+                      ),
+                      if (saving.value && pendingPdfBytes.value != null)
                         Text(
-                          'Instruction PDF (optional)',
-                          style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600),
+                          willChunkUpload ? 'Uploading large PDF in chunks…' : 'Uploading PDF…',
+                          style: theme.typography.body.xs.copyWith(color: colors.primary),
                         ),
-                        Text(
-                          hasPdf ? (pendingPdfName.value ?? 'Attached PDF') : 'Attach a downloaded PDF for offline access',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  FButton(
-                    variant: FButtonVariant.outline,
+                ),
+                const SizedBox(width: 8),
+                FButton(
+                  variant: FButtonVariant.outline,
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  onPress: saving.value ? null : pickPdfFile,
+                  child: Text(hasPdf ? 'Replace' : 'Upload'),
+                ),
+                if (hasPdf) ...[
+                  const SizedBox(width: 6),
+                  FButton.icon(
+                    variant: FButtonVariant.ghost,
                     size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    onPress: saving.value ? null : pickPdfFile,
-                    child: Text(hasPdf ? 'Replace' : 'Attach'),
+                    semanticsLabel: 'Remove PDF',
+                    onPress: saving.value
+                        ? null
+                        : () {
+                            pendingPdfBytes.value = null;
+                            pendingPdfName.value = null;
+                            clearExistingPdf.value = true;
+                          },
+                    child: const Icon(FLucideIcons.x),
                   ),
-                  if (hasPdf) ...[
-                    const SizedBox(width: 6),
-                    FButton.icon(
-                      variant: FButtonVariant.ghost,
-                      size: FButtonSizeVariant.sm,
-                      semanticsLabel: 'Remove PDF',
-                      onPress: saving.value
-                          ? null
-                          : () {
-                              pendingPdfBytes.value = null;
-                              pendingPdfName.value = null;
-                              clearExistingPdf.value = true;
-                            },
-                      child: const Icon(FLucideIcons.x),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
       actions: [

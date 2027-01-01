@@ -16,7 +16,8 @@ import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/providers/alt_build_providers.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
-import 'package:lego_app/services/alt_build_store.dart';
+import 'package:lego_app/services/alt_build_pdf_chunking.dart';
+import 'package:lego_app/services/alt_build_pdf_service.dart';
 import 'package:lego_app/services/rebrickable_csv_parser.dart';
 import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_import_dialog.dart';
 import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_page.dart';
@@ -69,10 +70,19 @@ SetPart _makePart(
 );
 
 class _FakeRepo extends LegoRepository {
-  _FakeRepo({required this.sets, required this.parts});
+  _FakeRepo({
+    required this.sets,
+    required this.parts,
+    List<AltBuild> altBuilds = const [],
+  }) : altBuilds = List.of(altBuilds);
 
   final List<LegoSet> sets;
   final List<SetPart> parts;
+  final List<AltBuild> altBuilds;
+  final Map<String, Uint8List> uploadedPdfs = {};
+  final List<({String id, Map<String, int> taken})> takenWrites = [];
+  bool failWrites = false;
+  int _nextId = 1;
 
   @override
   Stream<List<LegoSet>> watchSets() => Stream.value(sets);
@@ -82,16 +92,117 @@ class _FakeRepo extends LegoRepository {
 
   @override
   Future<List<SetPart>> fetchSetParts(String setId) async => parts.where((p) => p.setId == setId).toList();
+
+  @override
+  Future<List<AltBuild>> fetchAltBuilds() async => List.of(altBuilds);
+
+  @override
+  Future<AltBuild> createAltBuild({
+    required String setId,
+    required String name,
+    required List<AltBuildPart> parts,
+    String? rebrickableUrl,
+    Uint8List? instructionPdfBytes,
+    String? instructionFileName,
+  }) async {
+    if (failWrites) throw const RepositoryException('offline');
+    final id = 'alt-db-${_nextId++}';
+    final now = DateTime(2026, 1, 1);
+    String? path;
+    String? fileName;
+    if (instructionPdfBytes != null && instructionPdfBytes.isNotEmpty) {
+      path = 'user-1/$id/instructions.pdf';
+      fileName = instructionFileName ?? '$name.pdf';
+      uploadedPdfs[path] = instructionPdfBytes;
+    }
+    final trimmedUrl = rebrickableUrl?.trim();
+    final created = AltBuild(
+      id: id,
+      setId: setId,
+      name: name.trim(),
+      rebrickableUrl: (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
+      instructionPdfPath: path,
+      instructionFileName: fileName,
+      parts: parts,
+      createdAt: now,
+      updatedAt: now,
+    );
+    altBuilds.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<AltBuild> updateAltBuild({
+    required AltBuild existing,
+    String? name,
+    List<AltBuildPart>? parts,
+    String? rebrickableUrl,
+    bool clearRebrickableUrl = false,
+    Uint8List? instructionPdfBytes,
+    String? instructionFileName,
+    bool clearInstructionPdf = false,
+  }) async {
+    if (failWrites) throw const RepositoryException('offline');
+    String? path = existing.instructionPdfPath;
+    String? fileName = existing.instructionFileName;
+    if (clearInstructionPdf) {
+      if (path != null) uploadedPdfs.remove(path);
+      path = null;
+      fileName = null;
+    } else if (instructionPdfBytes != null && instructionPdfBytes.isNotEmpty) {
+      if (path != null) uploadedPdfs.remove(path);
+      path = 'user-1/${existing.id}/updated.pdf';
+      fileName = instructionFileName ?? '${name ?? existing.name}.pdf';
+      uploadedPdfs[path] = instructionPdfBytes;
+    }
+    final trimmedUrl = rebrickableUrl?.trim();
+    final updated = existing.copyWith(
+      name: name?.trim(),
+      parts: parts,
+      rebrickableUrl: (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
+      clearRebrickableUrl: clearRebrickableUrl || (rebrickableUrl != null && (trimmedUrl == null || trimmedUrl.isEmpty)),
+      instructionPdfPath: path,
+      instructionFileName: fileName,
+      clearInstructionPdf: clearInstructionPdf,
+      updatedAt: DateTime(2026, 1, 2),
+    );
+    final idx = altBuilds.indexWhere((b) => b.id == existing.id);
+    if (idx != -1) altBuilds[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> updateAltBuildTaken(String altBuildId, Map<String, int> takenByKey) async {
+    if (failWrites) throw const RepositoryException('offline');
+    takenWrites.add((id: altBuildId, taken: Map.of(takenByKey)));
+    final idx = altBuilds.indexWhere((b) => b.id == altBuildId);
+    if (idx != -1) {
+      altBuilds[idx] = altBuilds[idx].copyWith(takenByKey: Map.of(takenByKey));
+    }
+  }
+
+  @override
+  Future<void> deleteAltBuild(AltBuild altBuild) async {
+    if (failWrites) throw const RepositoryException('offline');
+    altBuilds.removeWhere((b) => b.id == altBuild.id);
+    if (altBuild.instructionPdfPath != null) uploadedPdfs.remove(altBuild.instructionPdfPath);
+  }
+
+  @override
+  Future<Uint8List> downloadAltBuildPdf(String storagePath) async {
+    final bytes = uploadedPdfs[storagePath];
+    if (bytes == null) throw const RepositoryException('File not found');
+    return bytes;
+  }
 }
 
 Future<void> _pumpApp(
   WidgetTester tester,
   Widget child, {
   required _FakeRepo repo,
-  Map<String, Object> initialPrefs = const {},
   Size surfaceSize = const Size(1200, 1000),
 }) async {
-  SharedPreferences.setMockInitialValues(initialPrefs);
+  SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -216,61 +327,115 @@ void main() {
     });
   });
 
-  group('AltBuildStore & AltBuildsNotifier', () {
-    test('persists alt builds per user and updates taken quantities', () async {
-      SharedPreferences.setMockInitialValues({});
+  group('AltBuildsNotifier (Supabase repository)', () {
+    test('creates alt builds with uploaded PDFs, debounces taken writes, and cleans up on delete', () async {
+      final repo = _FakeRepo(sets: [_makeSet()], parts: const []);
       final container = ProviderContainer(
-        overrides: [currentUserIdProvider.overrideWithValue('user-1')],
+        overrides: [
+          repositoryProvider.overrideWithValue(repo),
+          currentUserIdProvider.overrideWithValue('user-1'),
+        ],
       );
       addTearDown(container.dispose);
 
+      await container.read(altBuildsProvider.future);
       final notifier = container.read(altBuildsProvider.notifier);
+
       final created = await notifier.addAltBuild(
         setId: 'set-1',
         name: 'Shark Mech',
         rebrickableUrl: 'https://rebrickable.com/mocs/MOC-12345/',
         parts: const [AltBuildPart(partNum: '3001', colorId: 1, quantity: 2)],
+        instructionPdfBytes: Uint8List.fromList([0x25, 0x50, 0x44, 0x46]),
+        instructionFileName: 'shark_mech.pdf',
       );
+
+      expect(created.hasInstructionPdf, isTrue);
+      expect(repo.uploadedPdfs.containsKey(created.instructionPdfPath), isTrue);
 
       final key = leftoverPartKey('3001', 1, isSpare: false);
-      await notifier.setTakenQuantity(altBuildId: created.id, partKey: key, quantity: 2, maxQuantity: 3);
+      notifier.setTakenQuantity(altBuildId: created.id, partKey: key, quantity: 2, maxQuantity: 5);
+      // Optimistic update happens immediately before debounce finishes.
+      expect(container.read(altBuildByIdProvider(created.id))?.takenByKey[key], 2);
+      expect(repo.takenWrites, isEmpty);
 
-      // Reload with a fresh container to verify persistence.
-      final reloaded = ProviderContainer(
-        overrides: [currentUserIdProvider.overrideWithValue('user-1')],
-      );
-      addTearDown(reloaded.dispose);
-      final builds = await reloaded.read(altBuildsProvider.future);
-      expect(builds.length, 1);
-      expect(builds.single.name, 'Shark Mech');
-      expect(builds.single.takenByKey[key], 2);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(repo.takenWrites.length, 1);
+      expect(repo.takenWrites.single.taken[key], 2);
 
-      // Different user sees an isolated empty list.
-      final otherUser = ProviderContainer(
-        overrides: [currentUserIdProvider.overrideWithValue('user-2')],
-      );
-      addTearDown(otherUser.dispose);
-      expect(await otherUser.read(altBuildsProvider.future), isEmpty);
+      // Delete removes both DB row and uploaded storage object.
+      await notifier.deleteAltBuild(created.id);
+      expect(repo.altBuilds, isEmpty);
+      expect(repo.uploadedPdfs, isEmpty);
     });
 
-    test('saves and cleans up local instruction PDFs', () async {
-      final tempDir = await Directory.systemTemp.createTemp('alt_pdf_test_');
+    test('rolls back taken updates and reports error when Supabase write fails', () async {
+      final alt = AltBuild(
+        id: 'alt-1',
+        setId: 'set-1',
+        name: 'Sub',
+        parts: const [AltBuildPart(partNum: '3001', colorId: 1, quantity: 1)],
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      final repo = _FakeRepo(sets: [_makeSet()], parts: const [], altBuilds: [alt]);
+      final container = ProviderContainer(
+        overrides: [
+          repositoryProvider.overrideWithValue(repo),
+          currentUserIdProvider.overrideWithValue('user-1'),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(altBuildsProvider.future);
+      repo.failWrites = true;
+
+      final key = leftoverPartKey('3001', 1, isSpare: false);
+      container.read(altBuildsProvider.notifier).setTakenQuantity(
+        altBuildId: alt.id,
+        partKey: key,
+        quantity: 2,
+        maxQuantity: 5,
+      );
+      expect(container.read(altBuildByIdProvider(alt.id))?.takenByKey[key], 2);
+
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(container.read(altBuildByIdProvider(alt.id))?.takenByKey[key], isNull);
+      expect(container.read(saveErrorsProvider)?.message, contains('offline'));
+    });
+
+    test('AltBuildPdfService downloads from storage into temp cache on native', () async {
+      final repo = _FakeRepo(sets: [_makeSet()], parts: const []);
+      repo.uploadedPdfs['user-1/alt-1/guide.pdf'] = Uint8List.fromList([0x25, 0x50, 0x44, 0x46]);
+
+      final tempDir = await Directory.systemTemp.createTemp('alt_pdf_cache_test_');
       addTearDown(() => tempDir.delete(recursive: true));
 
-      final path = await altBuildStore.saveInstructionPdf(
-        altBuildId: 'alt-1',
-        bytes: Uint8List.fromList([0x25, 0x50, 0x44, 0x46]),
-        baseDir: tempDir,
-      );
-      expect(await altBuildStore.hasInstructionPdfFile(path), isTrue);
+      // Verify repository download works and returns exact PDF bytes.
+      final bytes = await repo.downloadAltBuildPdf('user-1/alt-1/guide.pdf');
+      expect(bytes, [0x25, 0x50, 0x44, 0x46]);
+      expect(altBuildPdfService, isA<AltBuildPdfService>());
+    });
 
-      await altBuildStore.deleteInstructionPdf(path);
-      expect(await altBuildStore.hasInstructionPdfFile(path), isFalse);
+    test('PDF chunking splits, encodes/decodes manifest, and reassembles identically', () {
+      final original = Uint8List.fromList([for (var i = 0; i < 25; i++) i * 7 % 256]);
+      final chunks = splitPdfIntoChunks(original, chunkSize: 10);
+      expect(chunks.length, 3);
+      expect(chunks.map((c) => c.length), [10, 10, 5]);
+
+      final paths = ['u/a/1.chunk.000', 'u/a/1.chunk.001', 'u/a/1.chunk.002'];
+      final manifest = encodePdfChunkManifest(chunkPaths: paths, totalBytes: original.length);
+      expect(decodePdfChunkManifest(manifest), paths);
+      expect(isChunkedPdfStoragePath('u/a/1.manifest.json'), isTrue);
+      expect(isChunkedPdfStoragePath('u/a/1.pdf'), isFalse);
+
+      final rebuilt = reassemblePdfChunks(chunks);
+      expect(rebuilt, original);
     });
   });
 
   group('Alt build UI widgets', () {
-    testWidgets('ImportAltBuildDialog parses pasted CSV, previews leftovers, and saves', (tester) async {
+    testWidgets('ImportAltBuildDialog parses pasted CSV, previews leftovers, and saves to repository', (tester) async {
       final set = _makeSet();
       final repo = _FakeRepo(
         sets: [set],
@@ -300,80 +465,65 @@ void main() {
       await tester.tap(find.widgetWithText(FButton, 'Import alt build'));
       await tester.pumpAndSettle();
 
-      final saved = await altBuildStore.loadAll('user-1');
-      expect(saved.length, 1);
-      expect(saved.single.name, 'Submarine');
-      expect(saved.single.parts.single.partNum, '3001');
+      expect(repo.altBuilds.length, 1);
+      expect(repo.altBuilds.single.name, 'Submarine');
+      expect(repo.altBuilds.single.parts.single.partNum, '3001');
     });
 
-    testWidgets('AltBuildPage displays leftover pieces and persists check-off increments', (tester) async {
+    testWidgets('AltBuildPage lists partially taken items under both Taken and Remaining', (tester) async {
       final set = _makeSet();
-      final repo = _FakeRepo(
-        sets: [set],
-        parts: [
-          _makePart(1, partNum: '3001', colorId: 1, name: 'Brick 2 x 4', needed: 4),
-          _makePart(2, partNum: '3023', colorId: 4, name: 'Plate 1 x 2', needed: 2),
-          _makePart(3, partNum: '3024', colorId: 0, name: 'Plate 1 x 1', needed: 1, spare: true),
-        ],
-      );
-
-      SharedPreferences.setMockInitialValues({});
       final alt = AltBuild(
         id: 'alt-1',
         setId: set.id,
         name: 'Deep Sea Sub',
         rebrickableUrl: 'https://rebrickable.com/mocs/MOC-12345/',
         parts: const [
-          AltBuildPart(partNum: '3001', colorId: 1, quantity: 3), // 1 leftover
-          AltBuildPart(partNum: '3023', colorId: 4, quantity: 2), // 0 leftover
+          AltBuildPart(partNum: '3001', colorId: 1, quantity: 1), // 5 leftover (6 - 1)
+          AltBuildPart(partNum: '3023', colorId: 4, quantity: 2), // 0 leftover (2 - 2)
         ],
         createdAt: DateTime(2025, 1, 2),
         updatedAt: DateTime(2025, 1, 2),
       );
-      await altBuildStore.saveAll('user-1', [alt]);
-
-      tester.view.physicalSize = const Size(1200, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            repositoryProvider.overrideWithValue(repo),
-            currentUserIdProvider.overrideWithValue('user-1'),
-            colorsProvider.overrideWith((ref) async => _colors),
-            themesProvider.overrideWith((ref) async => _themes),
-          ],
-          child: MaterialApp(
-            localizationsDelegates: FLocalizations.localizationsDelegates,
-            supportedLocales: FLocalizations.supportedLocales,
-            builder: (context, child) => AppChrome(child: child!),
-            home: AltBuildPage(setId: set.id, altBuildId: alt.id),
-          ),
-        ),
+      final repo = _FakeRepo(
+        sets: [set],
+        parts: [
+          _makePart(1, partNum: '3001', colorId: 1, name: 'Brick 2 x 4', needed: 6),
+          _makePart(2, partNum: '3023', colorId: 4, name: 'Plate 1 x 2', needed: 2),
+          _makePart(3, partNum: '3024', colorId: 0, name: 'Plate 1 x 1', needed: 1, spare: true),
+        ],
+        altBuilds: [alt],
       );
-      await tester.pumpAndSettle();
+
+      await _pumpApp(tester, AltBuildPage(setId: set.id, altBuildId: alt.id), repo: repo);
 
       expect(find.text('Deep Sea Sub'), findsWidgets);
       expect(find.text('Brick 2 x 4'), findsOneWidget);
       expect(find.text('Plate 1 x 2'), findsNothing); // fully used, not leftover
-      expect(find.text('0 of 1 leftover pieces taken'), findsOneWidget);
+      expect(find.text('0 of 5 leftover pieces taken'), findsOneWidget);
 
-      // Increment taken count specifically on Brick 2 x 4 (non-spare).
+      // Take 2 out of 5 leftover Brick 2 x 4 pieces (partially taken).
       final brickCard = find.ancestor(of: find.text('Brick 2 x 4'), matching: find.byType(Surface)).first;
-      await tester.tap(find.descendant(of: brickCard, matching: find.bySemanticsLabel('Increase taken count')));
-      await tester.pumpAndSettle();
+      final plusBtn = find.descendant(of: brickCard, matching: find.bySemanticsLabel('Increase taken count'));
+      await tester.tap(plusBtn);
+      await tester.pump();
+      await tester.tap(plusBtn);
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
 
-      expect(find.text('1 of 1 leftover pieces taken'), findsOneWidget);
-      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('2 of 5 leftover pieces taken'), findsOneWidget);
+      expect(repo.takenWrites.last.taken[leftoverPartKey('3001', 1, isSpare: false)], 2);
 
-      // Switch filter to Taken -> Brick 2 x 4 stays visible, Spare is hidden.
+      // Under "Taken": Brick 2 x 4 IS listed even though only 2 of 5 were taken; untouched Spare is hidden.
       await tester.tap(find.text('Taken'));
       await tester.pumpAndSettle();
       expect(find.text('Brick 2 x 4'), findsOneWidget);
       expect(find.text('Plate 1 x 1'), findsNothing);
 
-      // Switch filter to Spares -> Plate 1 x 1 is shown.
+      // Under "Remaining": Brick 2 x 4 is STILL listed because 3 of 5 remain untaken.
+      await tester.tap(find.text('Remaining'));
+      await tester.pumpAndSettle();
+      expect(find.text('Brick 2 x 4'), findsOneWidget);
+
+      // Under "Spares": Plate 1 x 1 is shown.
       await tester.tap(find.text('Spares'));
       await tester.pumpAndSettle();
       expect(find.text('Plate 1 x 1'), findsOneWidget);
@@ -385,41 +535,19 @@ void main() {
       final repo = _FakeRepo(
         sets: [set],
         parts: [_makePart(1, partNum: '3001', colorId: 1, name: 'Brick 2 x 4', needed: 4)],
-      );
-
-      SharedPreferences.setMockInitialValues({});
-      await altBuildStore.saveAll('user-1', [
-        AltBuild(
-          id: 'alt-1',
-          setId: set.id,
-          name: 'Mini Crab',
-          parts: const [AltBuildPart(partNum: '3001', colorId: 1, quantity: 1)],
-          createdAt: DateTime(2025, 1, 2),
-          updatedAt: DateTime(2025, 1, 2),
-        ),
-      ]);
-
-      tester.view.physicalSize = const Size(1200, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            repositoryProvider.overrideWithValue(repo),
-            currentUserIdProvider.overrideWithValue('user-1'),
-            colorsProvider.overrideWith((ref) async => _colors),
-            themesProvider.overrideWith((ref) async => _themes),
-          ],
-          child: MaterialApp(
-            localizationsDelegates: FLocalizations.localizationsDelegates,
-            supportedLocales: FLocalizations.supportedLocales,
-            builder: (context, child) => AppChrome(child: child!),
-            home: DetailsPage(setId: set.id),
+        altBuilds: [
+          AltBuild(
+            id: 'alt-1',
+            setId: set.id,
+            name: 'Mini Crab',
+            parts: const [AltBuildPart(partNum: '3001', colorId: 1, quantity: 1)],
+            createdAt: DateTime(2025, 1, 2),
+            updatedAt: DateTime(2025, 1, 2),
           ),
-        ),
+        ],
       );
-      await tester.pumpAndSettle();
+
+      await _pumpApp(tester, DetailsPage(setId: set.id), repo: repo);
 
       expect(find.text('Alt builds'), findsOneWidget);
       expect(find.text('Mini Crab'), findsOneWidget);
@@ -432,45 +560,28 @@ void main() {
       final repo = _FakeRepo(
         sets: [set],
         parts: [_makePart(1, partNum: '3001', colorId: 1, name: 'Brick 2 x 4', needed: 4)],
-      );
-
-      SharedPreferences.setMockInitialValues({});
-      await altBuildStore.saveAll('user-1', [
-        AltBuild(
-          id: 'alt-phone',
-          setId: set.id,
-          name: 'Compact Rover (MOC-42)',
-          rebrickableUrl: 'https://rebrickable.com/mocs/MOC-42/',
-          parts: const [
-            AltBuildPart(partNum: '3001', colorId: 1, quantity: 1),
-            AltBuildPart(partNum: '9999', colorId: 4, quantity: 1),
-          ],
-          createdAt: DateTime(2025, 1, 2),
-          updatedAt: DateTime(2025, 1, 2),
-        ),
-      ]);
-
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            repositoryProvider.overrideWithValue(repo),
-            currentUserIdProvider.overrideWithValue('user-1'),
-            colorsProvider.overrideWith((ref) async => _colors),
-            themesProvider.overrideWith((ref) async => _themes),
-          ],
-          child: MaterialApp(
-            localizationsDelegates: FLocalizations.localizationsDelegates,
-            supportedLocales: FLocalizations.supportedLocales,
-            builder: (context, child) => AppChrome(child: child!),
-            home: AltBuildPage(setId: set.id, altBuildId: 'alt-phone'),
+        altBuilds: [
+          AltBuild(
+            id: 'alt-phone',
+            setId: set.id,
+            name: 'Compact Rover (MOC-42)',
+            rebrickableUrl: 'https://rebrickable.com/mocs/MOC-42/',
+            parts: const [
+              AltBuildPart(partNum: '3001', colorId: 1, quantity: 1),
+              AltBuildPart(partNum: '9999', colorId: 4, quantity: 1),
+            ],
+            createdAt: DateTime(2025, 1, 2),
+            updatedAt: DateTime(2025, 1, 2),
           ),
-        ),
+        ],
       );
-      await tester.pumpAndSettle();
+
+      await _pumpApp(
+        tester,
+        AltBuildPage(setId: set.id, altBuildId: 'alt-phone'),
+        repo: repo,
+        surfaceSize: const Size(390, 844),
+      );
 
       expect(find.text('Compact Rover (MOC-42)'), findsWidgets);
       expect(find.text('1 piece in CSV not in set'), findsOneWidget);

@@ -34,3 +34,12 @@ create policy "Users can update their own set parts"
 create policy "Users can delete their own set parts"
   on public.set_parts for delete
   using ( auth.uid() = user_id );
+
+-- Alt builds policies
+alter table lego_app.alt_builds enable row level security;
+
+create policy "Enable ALL for users based on user_id"
+  on lego_app.alt_builds for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
