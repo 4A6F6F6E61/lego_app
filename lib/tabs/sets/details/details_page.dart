@@ -8,16 +8,21 @@ import 'package:lego_app/api/models/color.dart';
 import 'package:lego_app/components/image_viewer.dart';
 import 'package:lego_app/components/part_card.dart';
 import 'package:lego_app/components/ui/ui.dart';
+import 'package:lego_app/db/models/alt_build.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/db/models/set_part.dart';
 import 'package:lego_app/db/models/set_progress.dart';
+import 'package:lego_app/providers/alt_build_providers.dart';
 import 'package:lego_app/providers/db_providers.dart';
 import 'package:lego_app/providers/rebrickable_providers.dart';
 import 'package:lego_app/providers/settings.dart';
+import 'package:lego_app/services/rebrickable_csv_parser.dart';
+import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_import_dialog.dart';
 import 'package:lego_app/tabs/sets/details/instructions_dialog.dart';
 import 'package:lego_app/tabs/sets/details/set_actions.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:lego_app/util.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 enum _PartFilter {
   all('All', FLucideIcons.layers),
@@ -123,7 +128,7 @@ class _SetDetails extends HookConsumerWidget {
       return sortParts(filtered, sortOption);
     }, [allParts, query.value, filter.value, sortOption, colorsById]);
 
-    final overview = _SetOverview(set: set, progress: progress, partsLoaded: partsAsync.hasValue);
+    final overview = _SetOverview(set: set, progress: progress, parts: allParts, partsLoaded: partsAsync.hasValue);
 
     final toolbar = _PartsToolbar(
       searchFocus: searchFocus,
@@ -243,10 +248,16 @@ class _SetDetails extends HookConsumerWidget {
 }
 
 class _SetOverview extends ConsumerWidget {
-  const _SetOverview({required this.set, required this.progress, required this.partsLoaded});
+  const _SetOverview({
+    required this.set,
+    required this.progress,
+    required this.parts,
+    required this.partsLoaded,
+  });
 
   final LegoSet set;
   final SetProgress progress;
+  final List<SetPart> parts;
   final bool partsLoaded;
 
   @override
@@ -257,6 +268,7 @@ class _SetOverview extends ConsumerWidget {
     final themeName = set.themeId == null
         ? null
         : ref.watch(themesProvider.select((all) => all.value?[set.themeId!]?.name));
+    final altBuilds = ref.watch(setAltBuildsProvider(set.id));
 
     return Surface(
       padding: const EdgeInsets.all(18),
@@ -344,6 +356,133 @@ class _SetOverview extends ConsumerWidget {
               ],
             ),
           ],
+          const SizedBox(height: 16),
+          const FDivider(),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Alt builds',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w700, color: colors.foreground),
+                      ),
+                    ),
+                    if (altBuilds.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Pill(label: '${altBuilds.length}', color: colors.primary),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FButton(
+                variant: FButtonVariant.ghost,
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FLucideIcons.externalLink),
+                onPress: () => launchUrl(
+                  Uri.parse(rebrickableAltBuildsUrl(set.setNum)),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const Text('Browse'),
+              ),
+            ],
+          ),
+          if (altBuilds.isEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Import a Rebrickable MOC CSV to track leftover pieces after building an alt build.',
+              style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+            ),
+          ] else ...[
+            const SizedBox(height: 8),
+            for (final (index, alt) in altBuilds.indexed) ...[
+              if (index > 0) const SizedBox(height: 8),
+              _AltBuildSummaryTile(set: set, altBuild: alt, setParts: parts, partsLoaded: partsLoaded),
+            ],
+          ],
+          const SizedBox(height: 10),
+          FButton(
+            variant: FButtonVariant.outline,
+            size: FButtonSizeVariant.sm,
+            prefix: const Icon(FLucideIcons.upload),
+            onPress: () async {
+              final created = await showImportAltBuildDialog(context, set: set);
+              if (created != null && context.mounted) {
+                context.go('/sets/details/${set.id}/alt-builds/${created.id}');
+              }
+            },
+            child: const Text('Import CSV'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AltBuildSummaryTile extends StatelessWidget {
+  const _AltBuildSummaryTile({
+    required this.set,
+    required this.altBuild,
+    required this.setParts,
+    required this.partsLoaded,
+  });
+
+  final LegoSet set;
+  final AltBuild altBuild;
+  final List<SetPart> setParts;
+  final bool partsLoaded;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.theme;
+    final colors = theme.colors;
+    final diff = partsLoaded ? computeAltBuildDiff(setParts, altBuild) : null;
+    final subtitle = diff == null
+        ? '${altBuild.totalPartsUsed} pcs used'
+        : '${diff.totalTakenParts}/${diff.totalLeftoverParts} leftover taken';
+
+    return Surface(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      onPress: () => context.go('/sets/details/${set.id}/alt-builds/${altBuild.id}'),
+      child: Row(
+        children: [
+          IconBadge(
+            icon: FLucideIcons.blocks,
+            color: diff != null ? AppPalette.progress(diff.takenFraction) : colors.primary,
+            size: 32,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  altBuild.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.typography.body.sm.copyWith(fontWeight: FontWeight.w600, color: colors.foreground),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.typography.body.xs.copyWith(color: colors.mutedForeground),
+                ),
+              ],
+            ),
+          ),
+          if (altBuild.hasInstructionPdf) ...[
+            const SizedBox(width: 6),
+            Icon(FLucideIcons.fileText, size: 14, color: colors.primary),
+          ],
+          const SizedBox(width: 4),
+          Icon(FLucideIcons.chevronRight, size: 16, color: colors.mutedForeground),
         ],
       ),
     );

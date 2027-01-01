@@ -4,6 +4,7 @@ import 'package:lego_app/auth_page.dart';
 import 'package:lego_app/navigation_page.dart';
 import 'package:lego_app/tabs/dashboard/dashboard_page.dart';
 import 'package:lego_app/tabs/scanner/scanner_page.dart';
+import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_page.dart';
 import 'package:lego_app/tabs/sets/details/details_page.dart';
 import 'package:lego_app/tabs/sets/lost_parts_page.dart';
 import 'package:lego_app/tabs/sets/sets_page.dart';
@@ -65,6 +66,15 @@ final router = GoRouter(
 
                     return DetailsPage(setId: setId);
                   },
+                  routes: [
+                    GoRoute(
+                      path: "alt-builds/:altBuildId",
+                      builder: (_, state) => AltBuildPage(
+                        setId: state.pathParameters['setId']!,
+                        altBuildId: state.pathParameters['altBuildId']!,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

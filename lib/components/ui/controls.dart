@@ -180,12 +180,16 @@ class QuantityStepper extends StatefulWidget {
     required this.max,
     required this.onChanged,
     this.compact = false,
+    this.decreaseLabel = 'Decrease found count',
+    this.increaseLabel = 'Increase found count',
   });
 
   final int value;
   final int max;
   final ValueChanged<int> onChanged;
   final bool compact;
+  final String decreaseLabel;
+  final String increaseLabel;
 
   @override
   State<QuantityStepper> createState() => _QuantityStepperState();
@@ -286,7 +290,7 @@ class _QuantityStepperState extends State<QuantityStepper> {
         children: [
           step(
             icon: FLucideIcons.minus,
-            label: 'Decrease found count',
+            label: widget.decreaseLabel,
             onPress: widget.value > 0 ? () => widget.onChanged(widget.value - 1) : null,
           ),
           // "found / needed": the found number can be edited directly.
@@ -323,7 +327,7 @@ class _QuantityStepperState extends State<QuantityStepper> {
           ),
           step(
             icon: done ? FLucideIcons.check : FLucideIcons.plus,
-            label: 'Increase found count',
+            label: widget.increaseLabel,
             primary: !done,
             onPress: done ? null : () => widget.onChanged(widget.value + 1),
           ),

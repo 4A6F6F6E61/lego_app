@@ -1,14 +1,17 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:lego_app/components/export_missing_parts_dialog.dart';
 import 'package:lego_app/components/ui/ui.dart';
 import 'package:lego_app/db/models/lego_set.dart';
 import 'package:lego_app/providers/db_providers.dart';
+import 'package:lego_app/services/rebrickable_csv_parser.dart';
+import 'package:lego_app/tabs/sets/details/alt_builds/alt_build_import_dialog.dart';
 import 'package:lego_app/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-enum _SetAction { markAllFound, resetProgress, exportLost, openRebrickable }
+enum _SetAction { importAltBuild, browseAltBuilds, markAllFound, resetProgress, exportLost, openRebrickable }
 
 /// Shows the set's actions and performs the chosen one.
 ///
@@ -18,7 +21,7 @@ Future<void> showSetActions(BuildContext context, WidgetRef ref, LegoSet set) as
   final action = await showAppSheet<_SetAction>(
     context: context,
     title: 'Set actions',
-    size: const Size(440, 430),
+    size: const Size(440, 540),
     builder: (context) => _SetActionsPanel(set: set),
   );
   if (action == null || !context.mounted) return;
@@ -35,6 +38,16 @@ Future<void> showSetActions(BuildContext context, WidgetRef ref, LegoSet set) as
   }
 
   switch (action) {
+    case _SetAction.importAltBuild:
+      final created = await showImportAltBuildDialog(context, set: set);
+      if (created != null && context.mounted) {
+        context.go('/sets/details/${set.id}/alt-builds/${created.id}');
+      }
+    case _SetAction.browseAltBuilds:
+      await launchUrl(
+        Uri.parse(rebrickableAltBuildsUrl(set.setNum)),
+        mode: LaunchMode.externalApplication,
+      );
     case _SetAction.markAllFound:
       final ok = await confirmAction(
         context,
@@ -89,6 +102,20 @@ class _SetActionsPanel extends StatelessWidget {
       subtitle: set.name,
       body: FTileGroup(
         children: [
+          tile(
+            _SetAction.importAltBuild,
+            FLucideIcons.blocks,
+            AppPalette.info,
+            'Import alt build (CSV)',
+            'Track leftover pieces from a Rebrickable CSV',
+          ),
+          tile(
+            _SetAction.browseAltBuilds,
+            FLucideIcons.sparkles,
+            AppPalette.info,
+            'Browse alt builds on Rebrickable',
+            'See all alt builds, instructions & comments',
+          ),
           tile(
             _SetAction.markAllFound,
             FLucideIcons.checkCheck,
